@@ -1,3 +1,4 @@
+import 'package:delve_dungeon_example/app/saved_dungeon.dart';
 import 'package:delve_dungeon_example/app/session.dart';
 import 'package:delve_dungeon_example/app/share_actions.dart';
 import 'package:delve_dungeon_example/desktop/editor_screen.dart';
@@ -7,6 +8,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../test/support/fonts.dart';
+import '../landing/landing_support.dart';
 import 'a11y_support.dart';
 
 // Phase 6 acceptance: every screen at text scale 1.3 and 2.0, on phone and
@@ -177,6 +179,17 @@ void main() {
     for (final size in _phones) {
       final at = '${_name(size)} @$scale';
 
+      testWidgets('landing, full and empty $at', (tester) async {
+        _scale(tester, scale);
+        for (final entries in [Saved.all, const <SavedDungeon>[]]) {
+          final lib = await loadLibrary(tester, await storeWith(entries));
+          await pumpDelve(tester, size: size, library: lib);
+          await _check(tester, 'landing (${entries.length} saved)',
+              clips: clips);
+          await tester.pumpWidget(const SizedBox());
+        }
+      });
+
       testWidgets('phone New dungeon and Grid sheet $at', (tester) async {
         _scale(tester, scale);
         await pumpDelve(tester,
@@ -232,6 +245,17 @@ void main() {
 
     for (final size in _desktops) {
       final at = '${_name(size)} @$scale';
+
+      testWidgets('landing, full and empty $at', (tester) async {
+        _scale(tester, scale);
+        for (final entries in [Saved.all, const <SavedDungeon>[]]) {
+          final lib = await loadLibrary(tester, await storeWith(entries));
+          await pumpDelve(tester, size: size, library: lib);
+          await _check(tester, 'landing (${entries.length} saved)',
+              clips: clips);
+          await tester.pumpWidget(const SizedBox());
+        }
+      });
 
       testWidgets('desktop editor $at', (tester) async {
         _scale(tester, scale);

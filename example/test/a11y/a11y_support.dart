@@ -1,4 +1,5 @@
 import 'package:delve_dungeon_example/app/exporter.dart';
+import 'package:delve_dungeon_example/app/library.dart';
 import 'package:delve_dungeon_example/app/prefs.dart';
 import 'package:delve_dungeon_example/app/session.dart';
 import 'package:delve_dungeon_example/main.dart';
@@ -13,10 +14,14 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// Pumps [DelveDemo] in a [size] window at pixel ratio 1 on [session],
 /// with an in-memory prefs store and a fake exporter. Returns the session.
+/// With a [library] the app opens on the landing screen; the library resets
+/// [session] (or the one made here) whenever a dungeon is opened or started,
+/// so its initial params do not matter.
 Future<DungeonSession> pumpDelve(
   WidgetTester tester, {
   required Size size,
   DungeonSession? session,
+  DungeonLibrary? library,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -24,8 +29,8 @@ Future<DungeonSession> pumpDelve(
   final prefs = await DelvePrefs.load(MemoryPrefsStore());
   final s = session ?? DungeonSession(rules: prefs.rules, started: true);
   addTearDown(s.dispose);
-  await tester.pumpWidget(
-      DelveDemo(session: s, prefs: prefs, exporter: FakeMapExporter()));
+  await tester.pumpWidget(DelveDemo(
+      session: s, prefs: prefs, library: library, exporter: FakeMapExporter()));
   await tester.pumpAndSettle();
   return s;
 }

@@ -43,7 +43,7 @@ Future<void> main() async {
 /// saves are flushed when the app is paused, hidden, about to close or
 /// disposed.
 ///
-/// Without one (the tests, goldens and the integration test), there is no
+/// Without one (most widget tests, the editor goldens and the integration test's full UI flow), there is no
 /// landing: the app opens straight on the [DelveShell], and nothing but the
 /// map style and house rules is saved.
 ///

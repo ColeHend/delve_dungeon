@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../test/support/fonts.dart';
 import 'landing/landing_support.dart';
+import 'support/app_flow.dart' show exerciseLandingFlow;
 
 // The whole saved-dungeon round trip on a phone: create a dungeon, add a
 // DM note, go back to the list, reopen it and find the note; then restart
@@ -140,4 +141,17 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
   });
+
+  // The integration test's flow, at the Linux window's 1280x720 and a phone.
+  for (final size in const [Size(1280, 720), Size(390, 844)]) {
+    testWidgets('exerciseLandingFlow at ${sizeName(size)}', (tester) async {
+      setWindow(tester, size);
+      final store = MemoryPrefsStore();
+      final library = await loadLibrary(tester, store);
+      await tester
+          .pumpWidget(DelveDemo(library: library, prefs: DelvePrefs(store)));
+      await tester.pumpAndSettle();
+      await exerciseLandingFlow(tester, library);
+    });
+  }
 }

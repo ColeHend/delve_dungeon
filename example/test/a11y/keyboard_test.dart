@@ -1,7 +1,12 @@
 import 'dart:ui' show Tristate;
 
 import 'package:delve_dungeon/delve_dungeon.dart';
+import 'package:delve_dungeon_example/app/library.dart';
+import 'package:delve_dungeon_example/app/saved_dungeon.dart';
 import 'package:delve_dungeon_example/app/session.dart';
+import 'package:delve_dungeon_example/landing/dungeon_actions.dart';
+import 'package:delve_dungeon_example/landing/dungeon_card.dart';
+import 'package:delve_dungeon_example/landing/landing_screen.dart';
 import 'package:delve_dungeon_example/app/share_actions.dart';
 import 'package:delve_dungeon_example/desktop/editor_screen.dart';
 import 'package:delve_dungeon_example/rules/house_rules_screen.dart';
@@ -11,6 +16,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../test/support/fonts.dart';
+import '../landing/landing_support.dart';
 import 'a11y_support.dart';
 
 // Phase 6 acceptance: keyboard-only use of the desktop editor and the
@@ -204,6 +210,90 @@ void main() {
       await tester.pumpAndSettle();
       expect(await result, isNull);
       expect(find.text(kRulesDialogTitle), findsNothing);
+    });
+  });
+
+  group('landing (desktop)', () {
+    Future<DungeonLibrary> pumpLandingApp(WidgetTester tester) async {
+      final lib = await loadLibrary(tester, await storeWith(Saved.all));
+      await pumpDelve(tester, size: const Size(1280, 800), library: lib);
+      return lib;
+    }
+
+    String spoken(DungeonLibrary lib, SavedDungeon e) =>
+        DungeonSummary(e, lib.preview(e), kNow).spoken;
+
+    testWidgets(
+        'Tab goes House rules, Open share code, New dungeon, '
+        'then each card and its actions', (tester) async {
+      final handle = tester.ensureSemantics();
+      final lib = await pumpLandingApp(tester);
+      final order = await tabCycle(tester);
+      expect(order.where((l) => l.isEmpty), isEmpty, reason: '$order');
+      expect(order.first, 'House rules', reason: '$order');
+      final tabs = _index(order, 'House rules');
+      final share = _index(order, 'Open share code');
+      final fresh = _index(order, 'New dungeon');
+      expect(tabs, lessThan(share), reason: '$order');
+      expect(share, lessThan(fresh), reason: '$order');
+      // Cards in reading order (newest first: a, b, c), each followed by
+      // its actions button.
+      var at = fresh;
+      for (final e in [Saved.a, Saved.b, Saved.c]) {
+        final card = _index(order, spoken(lib, e));
+        final actions = _index(order, 'Actions for ${e.displayName}');
+        expect(card, greaterThan(at), reason: '$order');
+        expect(actions, card + 1, reason: '$order');
+        at = actions;
+      }
+      handle.dispose();
+    });
+
+    testWidgets('Enter on a card opens it; Enter on the Dungeons tab goes back',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      final lib = await pumpLandingApp(tester);
+      await tabTo(tester, spoken(lib, Saved.b));
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byType(EditorScreen), findsOneWidget);
+      await tabTo(tester, 'Dungeons');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byType(EditorScreen), findsNothing);
+      expect(find.byType(LandingScreen), findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('Escape closes the actions menu and the dialogs',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpLandingApp(tester);
+      final actions = 'Actions for ${Saved.a.displayName}';
+      await tabTo(tester, actions);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byKey(DungeonAction.rename.key), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byKey(DungeonAction.rename.key), findsNothing);
+      expect(focusedLabel(tester), actions);
+
+      for (final (action, title) in [
+        (DungeonAction.rename, 'Rename dungeon'),
+        (DungeonAction.delete, 'Delete ${Saved.a.displayName}?'),
+      ]) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(action.key));
+        await tester.pumpAndSettle();
+        expect(find.text(title), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.text(title), findsNothing);
+        expect(find.byType(LandingScreen), findsOneWidget);
+      }
+      handle.dispose();
     });
   });
 

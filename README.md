@@ -31,8 +31,10 @@ lib/
                                 buttons, tool palette, sheet, callout, seed chip...
 test/                           pins the design prototype's outputs, kit and map tests
 example/lib/                    the Delve app (the thing you run)
-  main.dart                     loads saved prefs, picks phone or desktop layout
-  app/                          DungeonSession (state, undo), prefs, export, shell
+  main.dart                     loads saved prefs and dungeons, picks phone or desktop layout
+  app/                          DungeonSession (state, undo), saved dungeons and autosave,
+                                prefs, export, shell
+  landing/                      landing screen: New dungeon, Open share code, saved list
   phone/                        New dungeon, Map, Room and Loot sheets, More menu
   desktop/                      editor: top bar, generator panel, map pane, inspector
   rules/                        House rules page and its Check a dungeon panel
@@ -41,31 +43,62 @@ tool/package.sh                 builds the APK and Linux zip into dist/
 
 ## The app
 
-One app, two layouts, picked by window size:
+The app opens on a **landing screen**: New dungeon, Open share code and the
+list of your saved dungeons (a grid of cards on desktop, rows on the phone),
+each with a map thumbnail, its size, rooms and CR, and when it was last
+edited. The ⋯ button on an entry offers Rename, Duplicate and Delete; tap the card to open it.
+House rules is also reachable from here. Everything after that is one app,
+two layouts, picked by window size:
 
 - **Phone** (narrower than 840 dp, or shorter than 500 dp, so a phone in
   landscape too): New dungeon form with a live loot preview, then the map.
   Tap a room for the Room sheet (purpose, loot, doors, DM notes); tap the
   Loot bar for the Loot sheet. Swipe a sheet down or press Back to close it.
   The ⋯ menu copies the seed or a share code, shares the map image, switches
-  the map style and coordinates, and opens House rules.
+  the map style and coordinates, opens House rules and goes back to All
+  dungeons.
 - **Desktop** (840 dp and wider): the editor. Generator panel, map and
   inspector in three columns that scroll on their own from 1280 dp; below
   that, the map and inspector stack to the right of the panel. Changes apply
   live. Undo and redo with Ctrl+Z and Ctrl+Shift+Z (or Ctrl+Y). Export copies
   a share code or saves the map as a PNG.
-- **House rules** (top bar tab on desktop, link on the phone form): every
-  range, cap, modifier, rarity spread and item pool the generator uses, with
-  a Check a dungeon panel that explains the loot step by step. Saved rules
-  stay between runs and rebuild the current dungeon on the same seed.
+- **House rules** (top bar tab on desktop, link on the landing screen and the
+  phone form): every range, cap, modifier, rarity spread and item pool the
+  generator uses, with a Check a dungeon panel that explains the loot step by
+  step.
+
+**Autosave.** Each dungeon is one saved entry, created as soon as there is something to
+keep (desktop New, Generate on the phone form, a pasted code) and updated as you work, like a document. Saving happens a moment after each
+change, and anything pending is flushed when the app is paused or closed. An
+entry keeps the settings and seed, the house rules it was built
+with, your DM notes, room purposes, the map style and its title (rename it
+from the landing screen; leave it empty for the generated name). Opening an
+entry restores those, even if your rules have changed since. Undo history
+starts fresh each time you open it.
+
+**House rules apply to new dungeons only.** Saved rules are what New dungeon
+and pasted seeds use; the dungeon you have open keeps the rules it was made
+with, and the page says so. "Generate with these rules" starts a new entry
+rather than changing the open one. Pasting a share code opens it as a new
+entry too; it never overwrites the open dungeon.
+
+**Undo for DM notes.** Making a new map in place (Generate, the dice, or
+changing rooms, size or grid) clears the DM notes and room purposes, since
+they belong to the old rooms. A "DM notes cleared · Undo" snackbar offers them
+back (Ctrl+Z does the same on desktop), restoring the map and the notes.
+
+**Ways back to the list.** From the phone form: the system back button, or Close on a new
+dungeon before Generate (on an existing dungeon's settings form Close goes
+back to the map). From the phone map: More > All dungeons (the back arrow still goes to
+the form). On desktop: the Dungeons tab in the top bar.
 
 The map editing tools are drawn as in the design but only Select works; the
-others are disabled ("Editing coming later"). DM notes and room purposes last
-for the session only.
+others are disabled ("Editing coming later").
 
-The app adds three packages to the library's own: `shared_preferences` (map
-style and house rules), `file_selector` (the Linux save dialog for the map
-PNG) and `share_plus` (the Android share sheet for it).
+The app adds three packages to the library's own: `shared_preferences` (the
+map style and house rules defaults, plus each saved dungeon as its own entry
+and a list of them), `file_selector` (the Linux save dialog for the map PNG)
+and `share_plus` (the Android share sheet for it).
 
 ## Run and build the app
 

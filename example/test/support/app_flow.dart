@@ -1,13 +1,17 @@
 import 'package:delve_dungeon/delve_dungeon.dart';
 import 'package:delve_dungeon_example/app/exporter.dart';
+import 'package:delve_dungeon_example/app/library.dart';
 import 'package:delve_dungeon_example/app/session.dart';
 import 'package:delve_dungeon_example/app/share_actions.dart';
 import 'package:delve_dungeon_example/app/shell.dart';
 import 'package:delve_dungeon_example/desktop/editor_screen.dart';
 import 'package:delve_dungeon_example/desktop/map_pane.dart';
 import 'package:delve_dungeon_example/desktop/top_bar.dart';
+import 'package:delve_dungeon_example/landing/dungeon_card.dart';
+import 'package:delve_dungeon_example/landing/landing_screen.dart';
 import 'package:delve_dungeon_example/phone/loot_sheet.dart';
 import 'package:delve_dungeon_example/phone/map_screen.dart';
+import 'package:delve_dungeon_example/phone/more_menu.dart';
 import 'package:delve_dungeon_example/phone/new_dungeon_screen.dart';
 import 'package:delve_dungeon_example/phone/phone_flow.dart';
 import 'package:delve_dungeon_example/rules/house_rules_screen.dart';
@@ -718,4 +722,93 @@ Future<void> exerciseDesktopFlow(WidgetTester tester) async {
 
   expect(tester.takeException(), isNull);
   semantics.dispose();
+}
+
+// ---------------------------------------------------------------------------
+// The landing screen and saved dungeons (DelveDemo with a library), from
+// either layout, at whatever window size the host gives.
+
+/// Landing -> New dungeon -> (phone: Generate dungeon) -> a DM note on room
+/// 1 -> back to the landing -> the entry is listed -> reopen it -> the note
+/// is there. Starts on the landing with an empty [library]; returns the
+/// note.
+Future<String> exerciseLandingFlow(
+    WidgetTester tester, DungeonLibrary library) async {
+  const note = 'Ogre den behind the east door';
+  final semantics = tester.ensureSemantics();
+  final phone =
+      usesPhoneLayout(tester.view.physicalSize / tester.view.devicePixelRatio);
+  expect(find.byType(LandingScreen), findsOneWidget);
+  expect(library.entries, isEmpty);
+
+  // New dungeon. The phone shows the form first; the desktop opens the
+  // editor on a fresh dungeon.
+  await tester.tap(find.byKey(LandingScreen.newDungeonKey));
+  await tester.pumpAndSettle();
+  if (phone) {
+    await tester.tap(find.byKey(const ValueKey('generate-dungeon')));
+    await tester.pumpAndSettle();
+  }
+  final session = DungeonScope.read(tester.element(find.byType(DelveShell)));
+  expect(find.byType(LandingScreen), findsNothing);
+
+  await _typeRoomNote(tester, session, note);
+
+  // Back to the landing.
+  await _backToLanding(tester, phone: phone, session: session);
+  expect(find.byType(LandingScreen), findsOneWidget);
+  expect(library.entries, hasLength(1));
+  final id = library.entries.single.id;
+  expect(library.entries.single.notes[1], note);
+
+  // Put the session in a different state, so the reopen below must restore
+  // the note from the saved entry rather than find it left over.
+  session.reset(params: const DungeonParams(seed: 1), rules: session.rules);
+  expect(session.notes, isEmpty);
+
+  // The entry is listed: scroll it into view, then open it.
+  final row = find.byKey(DungeonCard.openKey(id));
+  expect(row, findsOneWidget);
+  await _show(tester, row);
+  await tester.tap(row);
+  await tester.pumpAndSettle();
+  expect(find.byType(DelveShell), findsOneWidget);
+  expect(session.notes[1], note);
+
+  // The note is back in the room's field.
+  session.selectRoom(1, openRoomsTab: true);
+  await tester.pumpAndSettle();
+  final notes = find.bySemanticsLabel(RegExp(r'^DM notes'));
+  await _show(tester, notes);
+  expect(find.text(note), findsOneWidget);
+  semantics.dispose();
+  return note;
+}
+
+Future<void> _typeRoomNote(
+    WidgetTester tester, DungeonSession session, String note) async {
+  session.selectRoom(1, openRoomsTab: true);
+  await tester.pumpAndSettle();
+  final notes = find.bySemanticsLabel(RegExp(r'^DM notes'));
+  await _show(tester, notes);
+  await tester.enterText(notes, note);
+  await tester.pumpAndSettle();
+  expect(session.notes[1], note);
+  _unfocus(tester);
+  await tester.pumpAndSettle();
+}
+
+/// The way back the layout offers: the Dungeons tab on the desktop; on a
+/// phone, close the room sheet, then More > All dungeons.
+Future<void> _backToLanding(WidgetTester tester,
+    {required bool phone, required DungeonSession session}) async {
+  if (!phone) {
+    await tester.tap(find.byKey(const ValueKey('nav-tab-current')));
+    await tester.pumpAndSettle();
+    return;
+  }
+  session.selectRoom(null);
+  await tester.pumpAndSettle();
+  await _tapLabel(tester, 'More actions');
+  await _tap(tester, find.byKey(MoreMenu.allDungeonsKey));
 }

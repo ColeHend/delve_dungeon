@@ -1,4 +1,10 @@
 import 'package:delve_dungeon/delve_dungeon.dart';
+import 'package:delve_dungeon_example/app/library.dart';
+import 'package:delve_dungeon_example/app/undo_snack_bar.dart';
+import 'package:delve_dungeon_example/landing/dungeon_actions.dart';
+import 'package:delve_dungeon_example/landing/dungeon_card.dart';
+import 'package:delve_dungeon_example/landing/landing_screen.dart';
+import 'package:delve_dungeon_example/desktop/top_bar.dart';
 import 'package:delve_dungeon_example/app/session.dart';
 import 'package:delve_dungeon_example/app/share_actions.dart';
 import 'package:delve_dungeon_example/desktop/editor_screen.dart';
@@ -8,6 +14,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../test/support/fonts.dart';
+import '../landing/landing_support.dart';
 import 'a11y_support.dart';
 
 // Phase 6 acceptance: every control on every screen is found by its label
@@ -474,6 +481,95 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(find.text(kRulesDialogTitle), findsNothing);
+      handle.dispose();
+    });
+  });
+
+  group('landing', () {
+    late DungeonLibrary lib;
+    Future<void> pumpLandingApp(WidgetTester tester, Size size) async {
+      lib = await loadLibrary(tester, await storeWith(Saved.all));
+      await pumpDelve(tester, size: size, library: lib);
+    }
+
+    for (final size in const [_phone, _desktop]) {
+      final name = sizeName(size);
+
+      testWidgets('one node per control at $name', (tester) async {
+        final handle = tester.ensureSemantics();
+        await pumpLandingApp(tester, size);
+        expectNode('New dungeon', _button());
+        expectNode('Open share code', _button());
+        expectNode('House rules', anything);
+        for (final e in [Saved.a, Saved.b, Saved.c]) {
+          final row = find.byKey(DungeonCard.openKey(e.id));
+          await tester.scrollUntilVisible(row, 100,
+              scrollable: find.descendant(
+                  of: find.byKey(LandingScreen.scrollKey),
+                  matching: find.byType(Scrollable)));
+          await tester.pumpAndSettle();
+          final summary = DungeonSummary(e, lib.preview(e), kNow);
+          expectNode(summary.spoken, _button());
+          expectNode(summary.actionsLabel, _button());
+        }
+        // The spoken form carries no "dot" separators or bare "h ago".
+        expect(
+            find.semantics.byPredicate((n) =>
+                n.getSemanticsData().label.contains('·') ||
+                RegExp(r'\d h ago').hasMatch(n.getSemanticsData().label)),
+            findsNothing);
+        handle.dispose();
+      });
+    }
+
+    testWidgets('the Dungeons tab in the editor goes back to all dungeons',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpLandingApp(tester, _desktop);
+      await tester.tap(find.byKey(DungeonCard.openKey('a')));
+      await tester.pumpAndSettle();
+      expect(find.byType(EditorScreen), findsOneWidget);
+      expectNode(
+          'Dungeons',
+          containsSemantics(
+              label: 'Dungeons',
+              hint: kBackToAllDungeons,
+              isSelected: true,
+              hasSelectedState: true,
+              isButton: true,
+              hasTapAction: true));
+      handle.dispose();
+    });
+
+    testWidgets('the undo snackbar action reads uniquely', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpLandingApp(tester, _desktop);
+      await tester.tap(find.byKey(DungeonCard.openKey('a')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsLabel('Generate dungeon'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(UndoNotesSnackBar.undoKey), findsOneWidget);
+      expectNode(kUndoNotesSemanticLabel, _button());
+      handle.dispose();
+    });
+
+    testWidgets('rename and delete dialogs are announced as routes',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpLandingApp(tester, _desktop);
+      final route = containsSemantics(scopesRoute: true, namesRoute: true);
+      for (final (action, title) in [
+        (DungeonAction.rename, 'Rename dungeon'),
+        (DungeonAction.delete, 'Delete ${dungeonName(111)}?'),
+      ]) {
+        await tester.tap(find.byKey(DungeonCard.actionsKey('a')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(action.key));
+        await tester.pumpAndSettle();
+        expectNode(title, route, where: isRoute);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+      }
       handle.dispose();
     });
   });
