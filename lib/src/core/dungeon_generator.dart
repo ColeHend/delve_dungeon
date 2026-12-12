@@ -233,7 +233,9 @@ class Dungeon {
   /// [RoomKind.end] room (deepest floor first), else the highest-numbered
   /// room on the deepest floor that has rooms (the only room of a one-room
   /// dungeon), else null when no floor has rooms.
-  Room? get finalRoom => _finalRoomOf(floors);
+  /// A custom dungeon goes by list order instead of the highest number (the
+  /// last room on that floor), so renumbering never moves the final room.
+  Room? get finalRoom => _finalRoomOf(floors, custom: custom);
 
   /// "CR 6 · Large · 8 rooms · Horde", or with several floors
   /// "CR 6 · Large · 3 floors · 24 rooms · Horde".
@@ -257,7 +259,7 @@ class Dungeon {
   }
 }
 
-Room? _finalRoomOf(List<DungeonLayout> floors) {
+Room? _finalRoomOf(List<DungeonLayout> floors, {required bool custom}) {
   for (var i = floors.length - 1; i >= 0; i--) {
     final end = floors[i].endingRoom;
     if (end != null) return end;
@@ -265,6 +267,10 @@ Room? _finalRoomOf(List<DungeonLayout> floors) {
   for (var i = floors.length - 1; i >= 0; i--) {
     final rooms = floors[i].rooms;
     if (rooms.isEmpty) continue;
+    // A materialised floor is sorted by number and AddRoom appends the next
+    // number, so the last room is the highest-numbered one until Renumber
+    // changes numbers, which must not move the top prize.
+    if (custom) return rooms.last;
     var best = rooms.first;
     for (final r in rooms) {
       if (r.number > best.number) best = r;
@@ -318,6 +324,8 @@ class DungeonGenerator {
   /// The one entry point for a dungeon: generates [params] when [floors] is
   /// null, otherwise builds a custom dungeon over [floors] (as given, never
   /// regenerated) with loot rolled from them and the name from the seed.
+  /// Loot for custom floors cycles through each floor's rooms in list order
+  /// (see `materialise`), not number order.
   ///
   /// [floors] must not be empty and must hold [DungeonParams.floors] floors.
   Dungeon build(DungeonParams params, {List<DungeonLayout>? floors}) {
@@ -369,22 +377,26 @@ class DungeonGenerator {
         params: params,
         name: name ?? dungeonName(params.seed),
         floors: floors,
-        loot: _lootFor(params, floors),
+        loot: _lootFor(params, floors, custom: custom),
         custom: custom,
       );
 
   /// Loot over every floor: the top prize in the final room, the rest
   /// cycling through every other room except the dungeon's entrance.
-  LootResult _lootFor(DungeonParams p, List<DungeonLayout> floors) {
-    final finalRoom = _finalRoomOf(floors)?.number;
+  LootResult _lootFor(DungeonParams p, List<DungeonLayout> floors,
+      {required bool custom}) {
+    final finalRoom = _finalRoomOf(floors, custom: custom)?.number;
     final entrance = floors.first.entrance?.number;
-    // Floor by floor, then by room number. A generated floor stores rooms in
-    // placement order but numbers them by depth, and loot has always cycled
-    // through rooms in number order, so sorting by number keeps one-floor
-    // loot exactly as it was.
+    // Floor by floor. A generated floor stores rooms in placement order but
+    // numbers them by depth, and loot has always cycled through rooms in
+    // number order, so sorting by number keeps one-floor loot exactly as it
+    // was. A custom floor goes by list order instead: materialising a
+    // generated map sorts its rooms by number (so its loot stays put), and
+    // after that renumbering changes numbers but not list order, so items
+    // stay in the same physical rooms.
     final placeIn = <int>[
       for (final f in floors)
-        for (final r in f.roomsByNumber)
+        for (final r in custom ? f.rooms : f.roomsByNumber)
           if (r.number != entrance && r.number != finalRoom) r.number,
     ];
     var n = 0;

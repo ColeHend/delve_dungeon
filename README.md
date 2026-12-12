@@ -273,6 +273,17 @@ Share a dungeon as text: `ShareCode.encode(params, rules)` gives a
 `DELVE1.…` code (`DELVE2.…` for several floors) and `ShareCode.parse(text)`
 reads it back (or a bare seed), never throwing on bad input.
 
+Edit a map by hand with `applyEdit(dungeon, floor, op)`, where `op` is one
+of the `EditOp` types (`AddRoom`, `MoveRoom`, `PaintCorridor`, `SetOpening`,
+`AddFloor`, `Renumber` and more). It returns `EditRefused(reason)` or an
+`EditApplied` to rebuild with
+`DungeonGenerator().build(result.params, floors: result.floors)`. Loot stays
+in the same rooms unless rooms or floors come or go, or a room becomes the
+entrance or the ending room. `checkMap`
+lists soft warnings (unreachable rooms, missing stairs), and
+`ShareCode.encode(params, rules, floors: dungeon.floors)` carries the edited
+map in a `DELVE2.…` code.
+
 ## Same seed, same dungeon as the design
 
 The RNG and every generation step follow the JavaScript prototype in the

@@ -7,8 +7,10 @@ library;
 
 export 'src/core/dungeon_generator.dart';
 export 'src/core/house_rules.dart';
+export 'src/core/layout_edit.dart';
 export 'src/core/layout_generator.dart';
 export 'src/core/loot_calculator.dart';
+export 'src/core/map_check.dart';
 export 'src/core/models.dart';
 export 'src/core/names.dart';
 export 'src/core/rng.dart';

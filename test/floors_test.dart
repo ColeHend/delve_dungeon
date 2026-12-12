@@ -409,8 +409,11 @@ void main() {
         expect(b.name, g.name);
         expect([for (final f in b.floors) layoutText(f)],
             [for (final f in g.floors) layoutText(f)]);
-        expect(lootText(b.loot), lootText(g.loot));
         expect(identical(b.floors.first, g.floors.first), isTrue);
+        // A custom dungeon places loot in list order, so the floors go in
+        // materialised (sorted by number) to keep every item in its room.
+        final m = generator.build(p, floors: materialise(g));
+        expect(lootText(m.loot), lootText(g.loot));
         final plain = generator.build(p);
         expect(plain.custom, isFalse);
         expect(lootText(plain.loot), lootText(g.loot));

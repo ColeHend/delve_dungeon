@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:math' as math;
 
 /// Rough dungeon size. [HouseRules] maps each size to room and item ranges.
@@ -106,6 +107,128 @@ class GridPoint {
   String toString() => 'GridPoint($x, $y)';
 }
 
+/// A rectangle of grid cells: [width] × [height] squares from the top-left
+/// cell ([x], [y]).
+class GridRect {
+  /// Creates a rectangle of cells.
+  const GridRect(this.x, this.y, this.width, this.height);
+
+  final int x;
+  final int y;
+  final int width;
+  final int height;
+
+  /// One past the rightmost column.
+  int get right => x + width;
+
+  /// One past the bottom row.
+  int get bottom => y + height;
+
+  /// True when cell ([px], [py]) is inside.
+  bool contains(int px, int py) =>
+      px >= x && px < x + width && py >= y && py < y + height;
+
+  /// True when the two rectangles share at least one cell. Rectangles that
+  /// only touch along an edge do not overlap.
+  bool overlaps(GridRect other) =>
+      x < other.right &&
+      other.x < right &&
+      y < other.bottom &&
+      other.y < bottom;
+
+  @override
+  bool operator ==(Object other) =>
+      other is GridRect &&
+      other.x == x &&
+      other.y == y &&
+      other.width == width &&
+      other.height == height;
+
+  @override
+  int get hashCode => Object.hash(x, y, width, height);
+
+  @override
+  String toString() => 'GridRect($x, $y, ${width}x$height)';
+}
+
+/// A grid's size in squares.
+class GridSize {
+  /// Creates a grid size.
+  const GridSize(this.width, this.height);
+
+  final int width;
+  final int height;
+
+  @override
+  bool operator ==(Object other) =>
+      other is GridSize && other.width == width && other.height == height;
+
+  @override
+  int get hashCode => Object.hash(width, height);
+
+  @override
+  String toString() => '$width × $height';
+}
+
+/// The edge between two neighbouring cells, in [Opening] coordinates.
+///
+/// A vertical edge lies on the line X = [x] between cells (x - 1, y) and
+/// (x, y); a horizontal one on the line Y = [y] between cells (x, y - 1) and
+/// (x, y).
+class GridEdge {
+  /// Creates an edge on a grid line.
+  const GridEdge(this.x, this.y, this.vertical);
+
+  /// The edge between two 4-neighbouring cells [a] and [b], in either order.
+  factory GridEdge.between(GridPoint a, GridPoint b) {
+    assert((a.x - b.x).abs() + (a.y - b.y).abs() == 1,
+        '$a and $b are not neighbours');
+    return a.y == b.y
+        ? GridEdge(math.max(a.x, b.x), a.y, true)
+        : GridEdge(a.x, math.max(a.y, b.y), false);
+  }
+
+  /// Reads an [Opening.edgeKey] ("3,4,v"), or null if it is not one.
+  static GridEdge? tryParse(String key) {
+    final parts = key.split(',');
+    if (parts.length != 3) return null;
+    final x = int.tryParse(parts[0]);
+    final y = int.tryParse(parts[1]);
+    if (x == null || y == null) return null;
+    return switch (parts[2]) {
+      'v' => GridEdge(x, y, true),
+      'h' => GridEdge(x, y, false),
+      _ => null,
+    };
+  }
+
+  final int x;
+  final int y;
+  final bool vertical;
+
+  /// The cell on the left (vertical) or above (horizontal).
+  GridPoint get before => vertical ? GridPoint(x - 1, y) : GridPoint(x, y - 1);
+
+  /// The cell on the right (vertical) or below (horizontal).
+  GridPoint get after => GridPoint(x, y);
+
+  /// The key openings are stored under; see [Opening.edgeKey].
+  String get key => Opening.edgeKey(x, y, vertical);
+
+  @override
+  bool operator ==(Object other) =>
+      other is GridEdge &&
+      other.x == x &&
+      other.y == y &&
+      other.vertical == vertical;
+
+  @override
+  int get hashCode => Object.hash(x, y, vertical);
+
+  @override
+  String toString() => 'GridEdge($key)';
+}
+
 /// A rectangular room. On the top floor the entrance has the lowest number
 /// and the deepest room the highest; deeper floors carry on the numbering
 /// from the floor above, starting at their landing.
@@ -141,6 +264,29 @@ class Room {
 
   bool contains(int px, int py) =>
       px >= x && px < x + width && py >= y && py < y + height;
+
+  /// The cells the room covers.
+  GridRect get rect => GridRect(x, y, width, height);
+
+  /// A copy with the given fields changed.
+  Room copyWith({
+    int? index,
+    int? number,
+    int? x,
+    int? y,
+    int? width,
+    int? height,
+    RoomKind? kind,
+  }) =>
+      Room(
+        index: index ?? this.index,
+        number: number ?? this.number,
+        x: x ?? this.x,
+        y: y ?? this.y,
+        width: width ?? this.width,
+        height: height ?? this.height,
+        kind: kind ?? this.kind,
+      );
 
   @override
   String toString() => 'Room($number, ${kind.name}, $x,$y ${width}x$height)';
@@ -240,6 +386,113 @@ class DungeonLayout {
     this.stairsDown,
   }) : _grid = grid;
 
+  /// Builds a floor from its parts, for hand-edited maps and share codes.
+  ///
+  /// Rooms are re-indexed by their position in [rooms] (their numbers and
+  /// kinds are kept). The grid starts as rock, [corridors] are carved, then
+  /// rooms are painted over them, so a corridor cell under a room becomes
+  /// room floor.
+  ///
+  /// Every room must lie inside the grid with sides of at least 1, no two
+  /// rooms may overlap (touching is fine) and room numbers must be unique.
+  /// These are asserted: callers check user input first.
+  ///
+  /// [openings] (keyed by [Opening.edgeKey]) are kept only on an edge
+  /// between two different walkable regions: a room and a corridor, or two
+  /// rooms. Anything else (an edge touching rock or the border, between two
+  /// corridor cells or inside one room) is dropped. [Opening.roomIndex] is
+  /// recomputed (the room side; for two rooms the right or lower one, as in
+  /// [Opening.sideOf]) and [Opening.onLoop] is false.
+  ///
+  /// [traps] are kept on walkable cells only, without repeats, in order.
+  /// [stairs] and [stairsDown] become null unless they are on a walkable
+  /// cell. [requestedRooms] is the room count, so a built floor is never
+  /// [crowded].
+  factory DungeonLayout.fromParts({
+    required int width,
+    required int height,
+    required List<Room> rooms,
+    Set<GridPoint> corridors = const {},
+    Map<String, DoorType> openings = const {},
+    List<GridPoint> traps = const [],
+    GridPoint? stairs,
+    GridPoint? stairsDown,
+  }) {
+    assert(width >= 1 && height >= 1, 'a grid needs at least one cell');
+    bool inside(int x, int y) => x >= 0 && y >= 0 && x < width && y < height;
+    final grid = List<List<int>>.generate(
+        height, (_) => List<int>.filled(width, rockCell));
+    for (final c in corridors) {
+      assert(inside(c.x, c.y), 'corridor $c is off the grid');
+      if (inside(c.x, c.y)) grid[c.y][c.x] = corridorCell;
+    }
+    final indexed = <Room>[];
+    final numbers = <int>{};
+    for (var i = 0; i < rooms.length; i++) {
+      final r = rooms[i];
+      assert(
+          r.width >= 1 &&
+              r.height >= 1 &&
+              r.x >= 0 &&
+              r.y >= 0 &&
+              r.width <= width - r.x &&
+              r.height <= height - r.y,
+          '$r is off the ${width}x$height grid');
+      assert(numbers.add(r.number), 'room number ${r.number} is used twice');
+      indexed.add(r.index == i ? r : r.copyWith(index: i));
+      for (var y = math.max(0, r.y);
+          y < math.min(height, r.y + r.height);
+          y++) {
+        for (var x = math.max(0, r.x);
+            x < math.min(width, r.x + r.width);
+            x++) {
+          assert(grid[y][x] < 0, '$r overlaps ${rooms[grid[y][x]]}');
+          grid[y][x] = i;
+        }
+      }
+    }
+    final kept = <String, Opening>{};
+    for (final e in openings.entries) {
+      final edge = GridEdge.tryParse(e.key);
+      if (edge == null) continue;
+      final a = edge.before;
+      final b = edge.after;
+      if (!inside(a.x, a.y) || !inside(b.x, b.y)) continue;
+      final ga = grid[a.y][a.x];
+      final gb = grid[b.y][b.x];
+      if (ga == rockCell || gb == rockCell || ga == gb) continue;
+      kept[edge.key] = Opening(
+        x: edge.x,
+        y: edge.y,
+        vertical: edge.vertical,
+        roomIndex: gb >= 0 ? gb : ga,
+        onLoop: false,
+        type: e.value,
+      );
+    }
+    bool walkable(GridPoint? p) =>
+        p != null && inside(p.x, p.y) && grid[p.y][p.x] != rockCell;
+    final seen = <GridPoint>{};
+    return DungeonLayout(
+      width: width,
+      height: height,
+      rooms: List.unmodifiable(indexed),
+      grid: grid,
+      openings: Map.unmodifiable(kept),
+      stairs: walkable(stairs) ? stairs : null,
+      stairsDown: walkable(stairsDown) ? stairsDown : null,
+      traps: List.unmodifiable([
+        for (final t in traps)
+          if (walkable(t) && seen.add(t)) t
+      ]),
+      requestedRooms: rooms.length,
+    );
+  }
+
+  /// An empty floor: all rock, no rooms, corridors or stairs.
+  factory DungeonLayout.blank(int width, int height) =>
+      DungeonLayout.fromParts(width: width, height: height, rooms: const []);
+
   /// Grid value for solid rock.
   static const int rockCell = -2;
 
@@ -331,6 +584,120 @@ class DungeonLayout {
                   o.vertical ? o.x - 1 : o.x, o.vertical ? o.y : o.y - 1))
             o,
       ];
+
+  /// The room a party arrives in: the [entrance] (entrance or landing),
+  /// else the lowest-numbered room, else null on a floor with no rooms.
+  /// Renumbering and the map check measure reachability from here.
+  Room? get arrivalRoom {
+    final e = entrance;
+    if (e != null) return e;
+    Room? best;
+    for (final r in rooms) {
+      if (best == null || r.number < best.number) best = r;
+    }
+    return best;
+  }
+
+  /// Corridor cells (not room floor), in row-major order.
+  late final Set<GridPoint> corridorCells = UnmodifiableSetView(<GridPoint>{
+    for (var y = 0; y < height; y++)
+      for (var x = 0; x < width; x++)
+        if (_grid[y][x] == corridorCell) GridPoint(x, y),
+  });
+
+  /// True when [edge] lies between two different walkable regions (a room
+  /// and a corridor, or two rooms): the only places an opening can go.
+  bool isDoorEdge(GridEdge edge) {
+    final a = edge.before;
+    final b = edge.after;
+    if (!isFloor(a.x, a.y) || !isFloor(b.x, b.y)) return false;
+    return _grid[a.y][a.x] != _grid[b.y][b.x];
+  }
+
+  /// Walking distance, in squares, from [from] to every room, indexed like
+  /// [rooms]: 0 for [from] itself, null for a room that can't be reached.
+  ///
+  /// Steps go between 4-neighbouring floor cells. Corridor cells connect
+  /// freely and so do cells of one room; crossing a room's wall needs an
+  /// opening of any type (secret doors included).
+  List<int?> roomDistancesFrom(Room from) {
+    final out = List<int?>.filled(rooms.length, null);
+    final dist = List<int>.filled(width * height, -1);
+    final queue = <int>[];
+    for (var y = from.y; y < from.y + from.height; y++) {
+      for (var x = from.x; x < from.x + from.width; x++) {
+        dist[y * width + x] = 0;
+        queue.add(y * width + x);
+      }
+    }
+    out[from.index] = 0;
+    for (var qi = 0; qi < queue.length; qi++) {
+      final c = queue[qi];
+      final cx = c % width;
+      final cy = c ~/ width;
+      final here = _grid[cy][cx];
+      for (final (nx, ny) in [
+        (cx - 1, cy),
+        (cx + 1, cy),
+        (cx, cy - 1),
+        (cx, cy + 1),
+      ]) {
+        if (!isFloor(nx, ny) || dist[ny * width + nx] >= 0) continue;
+        final there = _grid[ny][nx];
+        if (there != here &&
+            !openings.containsKey(
+                GridEdge.between(GridPoint(cx, cy), GridPoint(nx, ny)).key)) {
+          continue;
+        }
+        final d = dist[c] + 1;
+        dist[ny * width + nx] = d;
+        queue.add(ny * width + nx);
+        if (there >= 0 && out[there] == null) out[there] = d;
+      }
+    }
+    return out;
+  }
+
+  /// True when [other] holds the same floor: size, rooms (index, number,
+  /// position, size and kind), grid, openings and their types, traps (in
+  /// any order), stairs and stairs down. [requestedRooms] and
+  /// [Opening.onLoop] are not compared. Layouts have no `==`: the app
+  /// tells them apart by identity.
+  bool sameAs(DungeonLayout other) {
+    if (identical(this, other)) return true;
+    if (width != other.width ||
+        height != other.height ||
+        rooms.length != other.rooms.length ||
+        stairs != other.stairs ||
+        stairsDown != other.stairsDown ||
+        openings.length != other.openings.length) {
+      return false;
+    }
+    for (var i = 0; i < rooms.length; i++) {
+      final a = rooms[i];
+      final b = other.rooms[i];
+      if (a.index != b.index ||
+          a.number != b.number ||
+          a.x != b.x ||
+          a.y != b.y ||
+          a.width != b.width ||
+          a.height != b.height ||
+          a.kind != b.kind) {
+        return false;
+      }
+    }
+    for (var y = 0; y < height; y++) {
+      for (var x = 0; x < width; x++) {
+        if (_grid[y][x] != other._grid[y][x]) return false;
+      }
+    }
+    for (final e in openings.entries) {
+      if (other.openings[e.key]?.type != e.value.type) return false;
+    }
+    final mine = traps.toSet();
+    final theirs = other.traps.toSet();
+    return mine.length == theirs.length && mine.containsAll(theirs);
+  }
 
   /// Rooms sorted by number, for lists.
   List<Room> get roomsByNumber =>
