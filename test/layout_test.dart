@@ -26,7 +26,11 @@ void main() {
 
   group('desktop example (seed 2013003182, Large, Horde)', () {
     final layout = generator.generate(
-        width: 25, height: 25, rooms: 8, seed: 2013003182, danger: Danger.horde);
+        width: 25,
+        height: 25,
+        rooms: 8,
+        seed: 2013003182,
+        danger: Danger.horde);
 
     test('rooms', () {
       expect(layout.placedRooms, 8);
@@ -71,14 +75,19 @@ void main() {
       expect(layout.stairs, const GridPoint(6, 23));
       final walls = layout.walls.map((w) => '$w').toList();
       expect(walls.length, 55);
-      expect(walls.take(5), ['h1:3-8', 'h2:15-21', 'h6:3-5', 'h6:6-8', 'h8:15-18']);
+      expect(walls.take(5),
+          ['h1:3-8', 'h2:15-21', 'h6:3-5', 'h6:6-8', 'h8:15-18']);
       expect(walls.skip(52), ['v22:11-16', 'v22:21-22', 'v24:16-21']);
     });
   });
 
   test('phone example (seed 2237996292, Medium, Mixed)', () {
     final layout = generator.generate(
-        width: 25, height: 25, rooms: 5, seed: 2237996292, danger: Danger.mixed);
+        width: 25,
+        height: 25,
+        rooms: 5,
+        seed: 2237996292,
+        danger: Danger.mixed);
     expect(roomRows(layout), [
       [1, 8, 16, 5, 7, 'entrance'],
       [3, 8, 4, 5, 6, 'trap'],
@@ -98,8 +107,11 @@ void main() {
       '3,8,h:door:4',
       '8,7,v:door:3',
     ]);
-    expect(layout.traps,
-        [const GridPoint(22, 15), const GridPoint(5, 7), const GridPoint(12, 9)]);
+    expect(layout.traps, [
+      const GridPoint(22, 15),
+      const GridPoint(5, 7),
+      const GridPoint(12, 9)
+    ]);
     expect(layout.stairs, const GridPoint(10, 22));
   });
 
@@ -133,7 +145,11 @@ void main() {
   test('every room is reachable and numbered once', () {
     for (var seed = 1; seed <= 200; seed++) {
       final layout = generator.generate(
-          width: 25, height: 25, rooms: 2 + seed % 12, seed: seed, danger: Danger.mixed);
+          width: 25,
+          height: 25,
+          rooms: 2 + seed % 12,
+          seed: seed,
+          danger: Danger.mixed);
       final numbers = layout.rooms.map((r) => r.number).toList()..sort();
       expect(numbers, List.generate(layout.placedRooms, (i) => i + 1));
       expect(layout.entrance.kind, RoomKind.entrance);

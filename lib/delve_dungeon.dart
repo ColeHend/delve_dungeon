@@ -12,5 +12,8 @@ export 'src/core/loot_calculator.dart';
 export 'src/core/models.dart';
 export 'src/core/names.dart';
 export 'src/core/rng.dart';
+export 'src/ui/controls/controls.dart';
 export 'src/ui/delve_theme.dart';
 export 'src/ui/dungeon_map.dart';
+export 'src/ui/loot_room.dart';
+export 'src/ui/map_widgets.dart';

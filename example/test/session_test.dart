@@ -1,0 +1,229 @@
+import 'package:delve_dungeon/delve_dungeon.dart';
+import 'package:delve_dungeon_example/app/session.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../../test/support/fonts.dart';
+
+List<Object> _fingerprint(Dungeon d) => [
+      d.meta,
+      d.summary,
+      d.loot.score,
+      d.loot.items.map((i) => i.name).toList().join('|'),
+      d.layout.rooms
+          .map((r) => '${r.number}:${r.x},${r.y},${r.width},${r.height}')
+          .join(';'),
+    ];
+
+int _count(DungeonSession s, void Function() act) {
+  var n = 0;
+  void l() => n++;
+  s.addListener(l);
+  act();
+  s.removeListener(l);
+  return n;
+}
+
+void main() {
+  setUpAll(loadBundledFonts);
+
+  late DungeonSession s;
+  setUp(() => s = DungeonSession());
+
+  test('map changes clear selection, notes and purposes', () {
+    final changes = <DungeonParams Function(DungeonParams)>[
+      (p) => p.copyWith(seed: p.seed + 1),
+      (p) => p.copyWith(rooms: p.rooms - 1),
+      (p) => p.copyWith(gridWidth: p.gridWidth + 1),
+      (p) => p.copyWith(gridHeight: p.gridHeight + 1),
+      (p) => p.withSize(DungeonSize.medium, s.rules),
+    ];
+    for (final c in changes) {
+      s = DungeonSession();
+      s.selectRoom(2);
+      s.setNote(2, 'x');
+      s.setPurpose(2, 'Vault');
+      s.apply(c(s.params));
+      expect(s.selectedRoom, isNull);
+      expect(s.notes, isEmpty);
+      expect(s.purposeOverrides, isEmpty);
+    }
+  });
+
+  test('CR, danger and modifiers keep selection and notes', () {
+    s.selectRoom(2);
+    s.setNote(2, 'x');
+    s.apply(s.params.copyWith(danger: Danger.puzzle));
+    s.apply(s.params.copyWith(cr: s.params.cr + 1));
+    s.apply(s.params.copyWith(noCombat: !s.params.noCombat));
+    s.apply(s.params.copyWith(lootNonce: 5));
+    expect(s.selectedRoom, 2);
+    expect(s.notes[2], 'x');
+  });
+
+  test('generate resets nonce and changes seed', () {
+    s.rerollLoot();
+    final old = s.params;
+    s.selectRoom(2);
+    s.generate();
+    expect(s.params.seed, isNot(old.seed));
+    expect(s.params.lootNonce, 0);
+    expect(s.selectedRoom, isNull);
+  });
+
+  test('generate(from) uses from settings', () {
+    final from = s.params.copyWith(cr: 12, danger: Danger.elite);
+    s.generate(from);
+    expect(s.params.cr, 12);
+    expect(s.params.danger, Danger.elite);
+    expect(s.params.seed, isNot(from.seed));
+  });
+
+  test('reroll keeps map, selection and notes', () {
+    s.selectRoom(3);
+    s.setNote(3, 'n');
+    final rects = _fingerprint(s.dungeon)[4];
+    s.rerollLoot();
+    expect(_fingerprint(s.dungeon)[4], rects);
+    expect(s.params.lootNonce, 1);
+    expect(s.selectedRoom, 3);
+    expect(s.notes[3], 'n');
+  });
+
+  test('undo then redo gives identical dungeons', () {
+    s.apply(s.params.copyWith(rooms: s.params.rooms - 1));
+    s.rerollLoot();
+    s.apply(s.params.copyWith(cr: 9));
+    final fps = [_fingerprint(s.dungeon)];
+    s.undo();
+    final mid = _fingerprint(s.dungeon);
+    s.undo();
+    s.redo();
+    expect(_fingerprint(s.dungeon), mid);
+    s.redo();
+    expect(_fingerprint(s.dungeon), fps[0]);
+    expect(s.canRedo, isFalse);
+    expect(s.canUndo, isTrue);
+  });
+
+  test('undo of a map change clears selection; loot-only keeps it', () {
+    s.apply(s.params.copyWith(rooms: s.params.rooms - 1));
+    s.rerollLoot();
+    s.selectRoom(2);
+    s.undo();
+    expect(s.selectedRoom, 2);
+    s.undo();
+    expect(s.selectedRoom, isNull);
+  });
+
+  test('redo tail dropped after a new action', () {
+    s.rerollLoot();
+    s.rerollLoot();
+    s.undo();
+    expect(s.canRedo, isTrue);
+    s.apply(s.params.copyWith(cr: 3));
+    expect(s.canRedo, isFalse);
+  });
+
+  test('history capped at 50', () {
+    for (var i = 0; i < 80; i++) {
+      s.rerollLoot();
+    }
+    var undos = 0;
+    while (s.canUndo) {
+      s.undo();
+      undos++;
+    }
+    expect(undos, 49);
+  });
+
+  test('zoom bounds and labels', () {
+    expect(s.zoomLabel, '100%');
+    s.zoomIn();
+    s.zoomIn();
+    expect(s.zoomLabel, '150%');
+    expect(s.canZoomIn, isFalse);
+    expect(_count(s, s.zoomIn), 0);
+    s.resetZoom();
+    expect(s.zoom, 1.0);
+    s.zoomOut();
+    expect(s.zoomLabel, '75%');
+    expect(s.canZoomOut, isFalse);
+    expect(_count(s, s.zoomOut), 0);
+  });
+
+  test('setTool ignores disabled tools', () {
+    s.setTool(DelveTool.erase);
+    expect(s.tool, DelveTool.select);
+  });
+
+  test('setRules re-clamps rooms and keeps the seed', () {
+    final seed = s.params.seed;
+    final r = HouseRules.defaults();
+    s.setRules(r);
+    expect(s.params.seed, seed);
+    expect(s.params.rooms, r.band(s.params.size).clampRooms(s.params.rooms));
+    expect(s.rules, same(r));
+  });
+
+  test('notes survive reroll, cleared by map change', () {
+    s.setNote(1, 'a');
+    s.rerollLoot();
+    expect(s.notes[1], 'a');
+    s.apply(s.params.copyWith(seed: 7));
+    expect(s.notes, isEmpty);
+    expect(() => s.notes[1] = 'x', throwsUnsupportedError);
+  });
+
+  test('listeners notified once per change, not on no-ops', () {
+    expect(_count(s, () => s.apply(s.params)), 0);
+    expect(_count(s, () => s.apply(s.params.copyWith(seed: 9))), 1);
+    expect(_count(s, s.generate), 1);
+    expect(_count(s, s.rerollLoot), 1);
+    expect(_count(s, () => s.selectRoom(2, openRoomsTab: true)), 1);
+    expect(_count(s, () => s.selectRoom(2, openRoomsTab: true)), 0);
+    expect(s.inspectorTab, InspectorTab.rooms);
+    expect(_count(s, () => s.setInspectorTab(InspectorTab.rooms)), 0);
+    expect(_count(s, s.toggleView), 1);
+    expect(s.view, MapView.players);
+    expect(_count(s, () => s.setPalette(MapPalette.night)), 1);
+    expect(_count(s, () => s.setPalette(MapPalette.night)), 0);
+    expect(_count(s, () => s.setNote(2, 'z')), 1);
+    expect(_count(s, () => s.setNote(2, 'z')), 0);
+    expect(_count(s, () => s.setPurpose(2, 'V')), 1);
+    expect(_count(s, () => s.setPurpose(2, null)), 1);
+    expect(_count(s, s.undo), 1);
+    expect(_count(s, s.redo), 1);
+    expect(_count(s, () => s.setTool(DelveTool.drawRoom)), 0);
+    expect(_count(s, () => s.setRules(HouseRules.defaults())), 1);
+  });
+
+  test('endingRoomNumber is the last room', () {
+    expect(s.endingRoomNumber, s.dungeon.layout.rooms.length);
+  });
+
+  testWidgets('DungeonScope.of rebuilds dependents', (tester) async {
+    var builds = 0;
+    var reads = 0;
+    await tester.pumpWidget(DungeonScope(
+      session: s,
+      child: Column(children: [
+        Builder(builder: (c) {
+          builds++;
+          return Text(DungeonScope.of(c).zoomLabel,
+              textDirection: TextDirection.ltr);
+        }),
+        Builder(builder: (c) {
+          reads++;
+          DungeonScope.read(c);
+          return const SizedBox();
+        }),
+      ]),
+    ));
+    s.zoomIn();
+    await tester.pump();
+    expect(builds, 2);
+    expect(reads, 1);
+    expect(find.text('125%'), findsOneWidget);
+  });
+}

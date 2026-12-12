@@ -81,11 +81,11 @@ class LayoutGenerator {
     final candidates = <_Candidate>[];
     for (var i = 0; i < n; i++) {
       for (var j = i + 1; j < n; j++) {
-        final linked = edges
-            .any((e) => (e.a == i && e.b == j) || (e.a == j && e.b == i));
+        final linked =
+            edges.any((e) => (e.a == i && e.b == j) || (e.a == j && e.b == i));
         if (!linked) {
-          candidates
-              .add(_Candidate(i, j, dist(boxes[i], boxes[j]), candidates.length));
+          candidates.add(
+              _Candidate(i, j, dist(boxes[i], boxes[j]), candidates.length));
         }
       }
     }
@@ -193,8 +193,7 @@ class LayoutGenerator {
           depth[i] > depth[end] ||
           (depth[i] == depth[end] &&
               (ar > ae ||
-                  (ar == ae &&
-                      dist(o, boxes[ent]) > dist(cur, boxes[ent]))))) {
+                  (ar == ae && dist(o, boxes[ent]) > dist(cur, boxes[ent]))))) {
         end = i;
       }
     }
@@ -252,9 +251,8 @@ class LayoutGenerator {
         }
       }
     }
-    final trapCount = danger == Danger.traps
-        ? 3 + n ~/ 3
-        : (danger == Danger.mixed ? 2 : 1);
+    final trapCount =
+        danger == Danger.traps ? 3 + n ~/ 3 : (danger == Danger.mixed ? 2 : 1);
     final traps = <GridPoint>[];
     for (var t = 0; t < trapCount && corridorCells.isNotEmpty; t++) {
       traps.add(

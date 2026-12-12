@@ -1,0 +1,116 @@
+import 'package:flutter/material.dart';
+
+import '../core/models.dart';
+import 'delve_theme.dart';
+import 'map_glyphs.dart';
+
+/// The six marks a [MapLegend] explains, in the artboard's order.
+enum MapLegendEntry {
+  door('Door'),
+  locked('Locked'),
+  secretDoor('Secret door'),
+  trap('Trap'),
+  stairs('Stairs in'),
+  loot('Loot, colored by rarity');
+
+  const MapLegendEntry(this.label);
+
+  /// Text next to the swatch, as in Main.dc.html.
+  final String label;
+}
+
+/// The key under the desktop map (Main.dc.html, after the map well): six
+/// 26x18 paper swatches drawn with [MapGlyphs] and their labels, then the
+/// DM-only note.
+class MapLegend extends StatelessWidget {
+  /// Creates the legend in [palette]'s paper and wall colours
+  /// (Main.dc.html).
+  const MapLegend({
+    super.key,
+    this.palette = MapPalette.classicBlue,
+    this.showDmNote = true,
+  });
+
+  final MapPalette palette;
+
+  /// Shows "DM view only: traps, loot, secret and locked doors".
+  final bool showDmNote;
+
+  /// The note at the end of the legend, copied from Main.dc.html.
+  static const dmNote = 'DM view only: traps, loot, secret and locked doors';
+
+  @override
+  Widget build(BuildContext context) {
+    final base = Theme.of(context).textTheme.bodySmall ?? const TextStyle();
+    final label =
+        base.copyWith(fontSize: 12, color: DelveColors.onSurfaceVariant);
+    return Wrap(
+      spacing: 18,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (final entry in MapLegendEntry.values)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CustomPaint(
+                size: const Size(26, 18),
+                painter: MapLegendSwatchPainter(entry, palette),
+              ),
+              const SizedBox(width: 7),
+              Text(entry.label, style: label),
+            ],
+          ),
+        if (showDmNote)
+          Text(dmNote, style: label.copyWith(color: DelveColors.muted)),
+      ],
+    );
+  }
+}
+
+/// Paints one 26x18 legend swatch: a paper box with radius 4 and the mark
+/// at the size Main.dc.html's legend uses.
+class MapLegendSwatchPainter extends CustomPainter {
+  /// Creates the swatch for [entry] (Main.dc.html legend).
+  const MapLegendSwatchPainter(this.entry, this.palette);
+
+  final MapLegendEntry entry;
+  final MapPalette palette;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final box = Offset.zero & size;
+    final c = box.center;
+    if (entry == MapLegendEntry.secretDoor) {
+      // The whole swatch is the badge: S at 11 px.
+      MapGlyphs.secretDoor(canvas, box, palette,
+          fontSize: 11, radius: DelveRadii.mapLabel);
+      return;
+    }
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(box, const Radius.circular(DelveRadii.mapLabel)),
+      Paint()..color = palette.paper,
+    );
+    switch (entry) {
+      case MapLegendEntry.door:
+        MapGlyphs.door(
+            canvas, Rect.fromCenter(center: c, width: 14, height: 7), palette);
+      case MapLegendEntry.locked:
+        MapGlyphs.lockedDoor(
+            canvas, Rect.fromCenter(center: c, width: 14, height: 7), palette);
+      case MapLegendEntry.trap:
+        MapGlyphs.trap(canvas, c, 12, fontSize: 8);
+      case MapLegendEntry.stairs:
+        MapGlyphs.stairs(
+            canvas, Rect.fromCenter(center: c, width: 12, height: 12), palette);
+      case MapLegendEntry.loot:
+        MapGlyphs.lootGem(canvas, c, 8, Rarity.uncommon.color, palette);
+      case MapLegendEntry.secretDoor:
+        break;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant MapLegendSwatchPainter oldDelegate) =>
+      oldDelegate.entry != entry || oldDelegate.palette != palette;
+}

@@ -44,7 +44,10 @@ void main() {
       goldPerCrPerRoom: 30,
       itemPools: {
         ...rules.itemPools,
-        Rarity.rare: [...rules.itemPools[Rarity.rare]!, 'Dragon Slayer Gauntlets'],
+        Rarity.rare: [
+          ...rules.itemPools[Rarity.rare]!,
+          'Dragon Slayer Gauntlets'
+        ],
       },
     );
     final back = HouseRules.fromJson(
@@ -112,7 +115,8 @@ void main() {
     expect(rerolled.params.lootNonce, 1);
     expect(rerolled.loot.items.length, 6);
 
-    final dead = generator.withParams(a, a.params.copyWith(boss: false, deadEnd: true));
+    final dead =
+        generator.withParams(a, a.params.copyWith(boss: false, deadEnd: true));
     expect(identical(dead.layout, a.layout), isTrue);
     expect(dead.roomLabel(dead.layout.endingRoom), 'Dead end');
     expect(dead.loot.gold, 2400);

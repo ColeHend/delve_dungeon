@@ -1,20 +1,28 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 
 import '../core/dungeon_generator.dart' show columnLabel;
 import '../core/loot_calculator.dart';
 import '../core/models.dart';
 import 'delve_theme.dart';
+import 'map_glyphs.dart';
 
 /// The DM view shows traps, loot, secret doors and which doors are locked.
 /// The players view hides all of that.
 enum MapView { dm, players }
 
-/// The dungeon map as a widget. Tap a room to get it back in [onRoomTap].
+/// The dungeon map as a widget (Map.dc.html; the map in Main.dc.html and
+/// Phone-Map.dc.html). Tap a room to get it back in [onRoomTap].
 ///
-/// Wrap it in an `InteractiveViewer` for pinch zoom on phones.
+/// The widget is exactly `left + width * cellSize` by
+/// `top + height * cellSize`, where left/top are the coordinate gutters.
+/// The 2 px wall-coloured rim (and the optional [elevated] shadow) is
+/// painted outside that box, so give it 2 px of room on every side when
+/// coordinates are off. For pinch zoom on phones use `PhoneMapViewport`.
 class DungeonMap extends StatelessWidget {
+  /// Creates the map for [layout] (Map.dc.html).
   const DungeonMap({
     super.key,
     required this.layout,
@@ -25,6 +33,8 @@ class DungeonMap extends StatelessWidget {
     this.loot = const [],
     this.showBossMarker = false,
     this.showCoordinates = false,
+    this.elevated = false,
+    this.roomLabel,
     this.onRoomTap,
   });
 
@@ -41,23 +51,85 @@ class DungeonMap extends StatelessWidget {
   /// Items to pin on the map in the DM view.
   final List<LootItem> loot;
 
-  /// Draws a skull in the ending room (DM view).
+  /// Draws a skull in the ending room (DM view, cells of 14 px or more).
+  /// Pass `DungeonParams.showsBossMarker`.
   final bool showBossMarker;
 
   /// Letters across the top and numbers down the side, for calling squares
   /// at the table ("move to K12").
   final bool showCoordinates;
+
+  /// Adds the desktop drop shadow under the map ([DelveShadows.mapDesktop]).
+  final bool elevated;
+
+  /// Name read out for each room after its number, e.g. `Dungeon.roomLabel`
+  /// ("Boss lair"). Defaults to the room kind's label.
+  final String Function(Room room)? roomLabel;
   final ValueChanged<Room>? onRoomTap;
 
-  static const double gutterLeft = 26;
-  static const double gutterTop = 20;
+  /// Width of the row-number column (22) plus the 4 px gap before the map
+  /// (Main.dc.html: `grid-template-columns: 22px auto; gap: 4px`).
+  static const double gutterLeft = rowLabelWidth + coordinateGap;
+
+  /// Height of the column-letter row (18) plus the 4 px gap before the map
+  /// (Main.dc.html: `grid-template-rows: 18px auto; gap: 4px`).
+  static const double gutterTop = columnLabelHeight + coordinateGap;
+
+  /// Width of the row-number column; numbers are right-aligned in it.
+  static const double rowLabelWidth = 22;
+
+  /// Height of the column-letter row; letters are centred in it (y = 9).
+  static const double columnLabelHeight = 18;
+
+  /// Gap between the coordinate labels and the map.
+  static const double coordinateGap = 4;
+
+  /// Width of the wall-coloured rim painted outside the map rect.
+  static const double rimWidth = 2;
 
   @override
   Widget build(BuildContext context) {
     final left = showCoordinates ? gutterLeft : 0.0;
     final top = showCoordinates ? gutterTop : 0.0;
     final tap = onRoomTap;
+    final s = cellSize;
+    Widget map = CustomPaint(
+      size: Size(left + layout.width * s, top + layout.height * s),
+      painter: DungeonMapPainter(
+        layout: layout,
+        cellSize: s,
+        palette: palette,
+        view: view,
+        selectedRoom: selectedRoom,
+        loot: loot,
+        showBossMarker: showBossMarker,
+        showCoordinates: showCoordinates,
+        offset: Offset(left, top),
+        elevated: elevated,
+        roomLabel: roomLabel,
+        onRoomTap: tap,
+      ),
+    );
+    if (tap != null) {
+      // Keyboard targets over each room, like the artboard's transparent
+      // room buttons. Screen readers use the painter's semantics instead.
+      map = Stack(
+        clipBehavior: Clip.none,
+        children: [
+          map,
+          for (final room in layout.rooms)
+            Positioned(
+              left: left + room.x * s,
+              top: top + room.y * s,
+              width: room.width * s,
+              height: room.height * s,
+              child: _RoomFocusTarget(room: room, onActivate: tap),
+            ),
+        ],
+      );
+    }
     return Semantics(
+      container: true,
       label: 'Dungeon map, ${layout.placedRooms} rooms on a '
           '${layout.width} by ${layout.height} grid',
       child: GestureDetector(
@@ -67,36 +139,78 @@ class DungeonMap extends StatelessWidget {
             : (details) {
                 final p = details.localPosition;
                 final room = layout.roomAt(
-                  ((p.dx - left) / cellSize).floor(),
-                  ((p.dy - top) / cellSize).floor(),
+                  ((p.dx - left) / s).floor(),
+                  ((p.dy - top) / s).floor(),
                 );
                 if (room != null) tap(room);
               },
-        child: CustomPaint(
-          size: Size(
-            left + layout.width * cellSize,
-            top + layout.height * cellSize,
-          ),
-          painter: DungeonMapPainter(
-            layout: layout,
-            cellSize: cellSize,
-            palette: palette,
-            view: view,
-            selectedRoom: selectedRoom,
-            loot: loot,
-            showBossMarker: showBossMarker,
-            showCoordinates: showCoordinates,
-            offset: Offset(left, top),
-          ),
-        ),
+        child: map,
       ),
     );
   }
 }
 
+/// A keyboard focus stop over one room: Enter or Space selects it, and a
+/// 2 px brass outline at offset 2 shows while it has keyboard focus
+/// (Main.dc.html `button:focus-visible`).
+class _RoomFocusTarget extends StatefulWidget {
+  const _RoomFocusTarget({required this.room, required this.onActivate});
+
+  final Room room;
+  final ValueChanged<Room> onActivate;
+
+  @override
+  State<_RoomFocusTarget> createState() => _RoomFocusTargetState();
+}
+
+class _RoomFocusTargetState extends State<_RoomFocusTarget> {
+  bool _highlight = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return FocusableActionDetector(
+      includeFocusSemantics: false,
+      onShowFocusHighlight: (v) => setState(() => _highlight = v),
+      actions: {
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            widget.onActivate(widget.room);
+            return null;
+          },
+        ),
+      },
+      child: _highlight
+          ? const Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Positioned(
+                  left: -4,
+                  top: -4,
+                  right: -4,
+                  bottom: -4,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        border: Border.fromBorderSide(
+                          BorderSide(color: DelveColors.primary, width: 2),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            )
+          : const SizedBox.expand(),
+    );
+  }
+}
+
 /// Paints a [DungeonLayout] in the old-school module style: solid rock,
-/// floor on a 5 ft grid, thick walls, door blocks, numbered rooms.
+/// floor on a 5 ft grid, thick walls, door blocks, numbered rooms
+/// (Map.dc.html render script).
 class DungeonMapPainter extends CustomPainter {
+  /// Creates the painter (Map.dc.html). [offset] is where the map's
+  /// top-left corner sits in the canvas, leaving room for coordinates.
   DungeonMapPainter({
     required this.layout,
     required this.cellSize,
@@ -107,6 +221,9 @@ class DungeonMapPainter extends CustomPainter {
     this.showBossMarker = false,
     this.showCoordinates = false,
     this.offset = Offset.zero,
+    this.elevated = false,
+    this.roomLabel,
+    this.onRoomTap,
   });
 
   final DungeonLayout layout;
@@ -121,11 +238,27 @@ class DungeonMapPainter extends CustomPainter {
   /// Top-left corner of the map inside the canvas (room for coordinates).
   final Offset offset;
 
+  /// Paints [DelveShadows.mapDesktop] under the map.
+  final bool elevated;
+
+  /// Room name for semantics; defaults to the room kind's label.
+  final String Function(Room room)? roomLabel;
+
+  /// Called by a screen reader's tap on a room.
+  final ValueChanged<Room>? onRoomTap;
+
+  /// Cells under 18 px use the compact marks of Map.dc.html (phone).
+  bool get _small => cellSize < 18;
+
+  Rect get _mapRect =>
+      offset & Size(layout.width * cellSize, layout.height * cellSize);
+
   @override
   void paint(Canvas canvas, Size size) {
     final s = cellSize;
     final dm = view == MapView.dm;
     if (showCoordinates) _paintCoordinates(canvas);
+    _paintRim(canvas);
 
     canvas.save();
     canvas.translate(offset.dx, offset.dy);
@@ -142,14 +275,29 @@ class DungeonMapPainter extends CustomPainter {
     _paintLabels(canvas, selected);
     if (dm && showBossMarker && s >= 14 && layout.rooms.isNotEmpty) {
       final end = layout.endingRoom;
-      _paintSkull(
+      MapGlyphs.bossSkull(
         canvas,
         Offset(
             (end.x + end.width / 2) * s - 7, (end.y + end.height / 2) * s + 11),
-        14,
       );
     }
     canvas.restore();
+  }
+
+  /// `box-shadow: 0 0 0 2px wall[, 0 14px 40px rgba(0,0,0,.5)]`: a solid
+  /// 2 px rim outside the map rect, over the optional drop shadow.
+  void _paintRim(Canvas canvas) {
+    final rect = _mapRect;
+    if (elevated) {
+      for (final shadow in DelveShadows.mapDesktop) {
+        canvas.drawRect(
+          rect.shift(shadow.offset).inflate(shadow.spreadRadius),
+          shadow.toPaint(),
+        );
+      }
+    }
+    canvas.drawRect(
+        rect.inflate(DungeonMap.rimWidth), Paint()..color = palette.wall);
   }
 
   void _paintCells(Canvas canvas, Room? selected) {
@@ -196,30 +344,26 @@ class DungeonMapPainter extends CustomPainter {
   void _paintDoors(Canvas canvas, bool dm) {
     final s = cellSize;
     final depth = math.max(5.0, (s * 0.34).roundToDouble());
-    final fill = Paint()..color = palette.paper;
-    final lockedFill = Paint()..color = palette.wall;
-    final border = Paint()
-      ..color = palette.wall
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2;
+    final badge = MapGlyphs.secretBadgeSize(small: _small);
+    final badgeFont = MapGlyphs.secretBadgeFontSize(small: _small);
     for (final o in layout.openings.values) {
       if (o.type == DoorType.door || o.type == DoorType.locked) {
         final rect = o.vertical
             ? Rect.fromLTWH(o.x * s - depth / 2, o.y * s, depth, s)
             : Rect.fromLTWH(o.x * s, o.y * s - depth / 2, s, depth);
-        final locked = o.type == DoorType.locked && dm;
-        canvas.drawRect(rect, locked ? lockedFill : fill);
-        canvas.drawRect(rect.deflate(1), border);
+        MapGlyphs.door(canvas, rect, palette,
+            locked: o.type == DoorType.locked && dm);
       } else if (o.type == DoorType.secret && dm) {
         final center = o.vertical
             ? Offset(o.x * s, o.y * s + s / 2)
             : Offset(o.x * s + s / 2, o.y * s);
-        final box = Rect.fromCenter(center: center, width: 12, height: 14);
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(box, const Radius.circular(2)),
-          Paint()..color = palette.paper,
+        MapGlyphs.secretDoor(
+          canvas,
+          Rect.fromCenter(
+              center: center, width: badge.width, height: badge.height),
+          palette,
+          fontSize: badgeFont,
         );
-        _text(canvas, 'S', _label(10, palette.wall), center);
       }
     }
   }
@@ -228,36 +372,22 @@ class DungeonMapPainter extends CustomPainter {
     if (layout.rooms.isEmpty) return;
     final s = cellSize;
     final inset = s >= 18 ? 3.0 : 2.0;
-    final step = s >= 18 ? 5.0 : 4.0;
     final box = Rect.fromLTWH(
       layout.stairs.x * s + inset,
       layout.stairs.y * s + inset,
       s - inset * 2,
       s - inset * 2,
     );
-    final paint = Paint()..color = palette.wall;
-    for (var x = box.left; x + 2 <= box.right; x += step) {
-      canvas.drawRect(Rect.fromLTWH(x, box.top, 2, box.height), paint);
-    }
+    MapGlyphs.stairs(canvas, box, palette, step: s >= 18 ? 5.0 : 4.0);
   }
 
   void _paintTraps(Canvas canvas) {
     final s = cellSize;
     final side = math.max(8.0, (s * 0.6).roundToDouble());
-    final stroke = Paint()
-      ..color = DelveColors.trap
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5;
-    final style =
-        _label(math.max(7.0, (s * 0.4).roundToDouble()), DelveColors.trap);
+    final font = math.max(7.0, (s * 0.4).roundToDouble());
     for (final t in layout.traps) {
-      final center = Offset((t.x + 0.5) * s, (t.y + 0.5) * s);
-      final rect = Rect.fromCenter(center: center, width: side, height: side);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(rect.deflate(0.75), const Radius.circular(2)),
-        stroke,
-      );
-      _text(canvas, 'T', style, center);
+      MapGlyphs.trap(canvas, Offset((t.x + 0.5) * s, (t.y + 0.5) * s), side,
+          fontSize: font);
     }
   }
 
@@ -269,10 +399,14 @@ class DungeonMapPainter extends CustomPainter {
       room.width * s + 8,
       room.height * s + 8,
     );
+    // Map.dc.html (phone sizes) uses a .30 halo, Main.dc.html .28.
+    final glow = _small
+        ? DelveColors.primary.withValues(alpha: 0.30)
+        : DelveColors.selectionGlow;
     canvas.drawRRect(
       RRect.fromRectAndRadius(rect.inflate(2), const Radius.circular(6)),
       Paint()
-        ..color = DelveColors.selectionGlow
+        ..color = glow
         ..style = PaintingStyle.stroke
         ..strokeWidth = 4,
     );
@@ -300,84 +434,24 @@ class DungeonMapPainter extends CustomPainter {
       );
       final side =
           math.max(7.0, (s * 0.4).roundToDouble()) + (item.isTopPrize ? 2 : 0);
-      _paintDiamond(canvas, center, side, item.rarity.color,
-          ring: item.isTopPrize);
+      MapGlyphs.lootGem(canvas, center, side, item.rarity.color, palette,
+          topPrize: item.isTopPrize);
     }
-  }
-
-  void _paintDiamond(Canvas canvas, Offset center, double side, Color color,
-      {bool ring = false}) {
-    canvas.save();
-    canvas.translate(center.dx, center.dy);
-    canvas.rotate(math.pi / 4);
-    final rect =
-        Rect.fromCenter(center: Offset.zero, width: side, height: side);
-    if (ring) {
-      canvas.drawRect(rect.inflate(3.5), Paint()..color = color);
-      canvas.drawRect(rect.inflate(2), Paint()..color = palette.paper);
-    }
-    canvas.drawRect(rect, Paint()..color = color);
-    canvas.drawRect(
-      rect.deflate(0.75),
-      Paint()
-        ..color = DelveColors.pinOutline
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5,
-    );
-    canvas.restore();
   }
 
   void _paintLabels(Canvas canvas, Room? selected) {
     final s = cellSize;
-    final big = s >= 20;
-    final pillHeight = big ? 18.0 : 15.0;
-    final pillMinWidth = big ? 20.0 : 16.0;
     for (final room in layout.rooms) {
-      final isSelected = selected != null && room.index == selected.index;
-      final painter = TextPainter(
-        text: TextSpan(
-          text: '${room.number}',
-          style: _label(
-              big ? 12 : 10, isSelected ? DelveColors.onPrimary : palette.wall),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      final center = Offset(
-        (room.x + room.width / 2) * s,
-        (room.y + room.height / 2) * s,
+      MapGlyphs.roomPill(
+        canvas,
+        Offset((room.x + room.width / 2) * s, (room.y + room.height / 2) * s),
+        '${room.number}',
+        palette,
+        selected: selected != null && room.index == selected.index,
+        big: s >= 20,
+        padding: _small ? 6 : 8,
       );
-      final pill = Rect.fromCenter(
-        center: center,
-        width: math.max(pillMinWidth, painter.width + 6),
-        height: pillHeight,
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(pill, const Radius.circular(4)),
-        Paint()..color = isSelected ? DelveColors.primary : palette.paper,
-      );
-      painter.paint(
-          canvas,
-          Offset(
-              center.dx - painter.width / 2, center.dy - painter.height / 2));
-      painter.dispose();
     }
-  }
-
-  void _paintSkull(Canvas canvas, Offset topLeft, double size) {
-    final stroke = Paint()
-      ..color = DelveColors.trap
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.4;
-    final fill = Paint()..color = DelveColors.trap;
-    final c = Offset(topLeft.dx + size / 2, topLeft.dy + size * 0.42);
-    canvas.drawCircle(c, size * 0.34, stroke);
-    canvas.drawRect(
-      Rect.fromLTWH(
-          c.dx - size * 0.2, c.dy + size * 0.3, size * 0.4, size * 0.22),
-      stroke,
-    );
-    canvas.drawCircle(Offset(c.dx - size * 0.13, c.dy), size * 0.08, fill);
-    canvas.drawCircle(Offset(c.dx + size * 0.13, c.dy), size * 0.08, fill);
   }
 
   void _paintCoordinates(Canvas canvas) {
@@ -385,34 +459,64 @@ class DungeonMapPainter extends CustomPainter {
     final every = s >= 14 ? 1 : 5;
     final style =
         DelveText.mono(s >= 20 ? 11 : 10, color: DelveColors.coordinate);
+    // Letters centred in the 18 px row above the gap; numbers right-aligned
+    // in the column left of the gap.
+    final letterY =
+        offset.dy - DungeonMap.coordinateGap - DungeonMap.columnLabelHeight / 2;
+    final numberX = offset.dx - DungeonMap.coordinateGap;
     for (var i = 0; i < layout.width; i++) {
       if (i % every != 0 && i != layout.width - 1) continue;
-      _text(canvas, columnLabel(i), style,
-          Offset(offset.dx + (i + 0.5) * s, offset.dy / 2));
+      MapGlyphs.text(canvas, columnLabel(i), style,
+          Offset(offset.dx + (i + 0.5) * s, letterY));
     }
     for (var i = 0; i < layout.height; i++) {
       if ((i + 1) % every != 0 && i != 0) continue;
-      _text(canvas, '${i + 1}', style,
-          Offset(offset.dx - 4, offset.dy + (i + 0.5) * s),
+      MapGlyphs.text(
+          canvas, '${i + 1}', style, Offset(numberX, offset.dy + (i + 0.5) * s),
           alignX: 1);
     }
   }
 
-  TextStyle _label(double size, Color color) =>
-      DelveText.mono(size, weight: FontWeight.w700, color: color);
+  @override
+  SemanticsBuilderCallback get semanticsBuilder => _roomSemantics;
 
-  void _text(Canvas canvas, String text, TextStyle style, Offset anchor,
-      {double alignX = 0.5}) {
-    final painter = TextPainter(
-      text: TextSpan(text: text, style: style),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    painter.paint(
-        canvas,
-        Offset(anchor.dx - painter.width * alignX,
-            anchor.dy - painter.height / 2));
-    painter.dispose();
+  /// One node per placed room: "Room 3, Fight", a button, selected when it
+  /// is [selectedRoom]. A tap calls [onRoomTap] (Main.dc.html room buttons,
+  /// aria-label "Select room N").
+  List<CustomPainterSemantics> _roomSemantics(Size size) {
+    final s = cellSize;
+    final tap = onRoomTap;
+    final name = roomLabel;
+    return [
+      for (final room in layout.rooms)
+        CustomPainterSemantics(
+          key: ValueKey<String>('room-${room.number}'),
+          rect: Rect.fromLTWH(offset.dx + room.x * s, offset.dy + room.y * s,
+              room.width * s, room.height * s),
+          properties: SemanticsProperties(
+            label: 'Room ${room.number}, '
+                '${name == null ? room.kind.label : name(room)}',
+            textDirection: TextDirection.ltr,
+            button: true,
+            selected: room.number == selectedRoom,
+            onTap: tap == null ? null : () => tap(room),
+            hintOverrides: tap == null
+                ? null
+                : SemanticsHintOverrides(
+                    onTapHint: 'Select room ${room.number}'),
+          ),
+        ),
+    ];
   }
+
+  @override
+  bool shouldRebuildSemantics(covariant DungeonMapPainter oldDelegate) =>
+      oldDelegate.layout != layout ||
+      oldDelegate.cellSize != cellSize ||
+      oldDelegate.offset != offset ||
+      oldDelegate.selectedRoom != selectedRoom ||
+      oldDelegate.roomLabel != roomLabel ||
+      oldDelegate.onRoomTap != onRoomTap;
 
   @override
   bool shouldRepaint(covariant DungeonMapPainter oldDelegate) =>
@@ -424,5 +528,6 @@ class DungeonMapPainter extends CustomPainter {
       !identical(oldDelegate.loot, loot) ||
       oldDelegate.showBossMarker != showBossMarker ||
       oldDelegate.showCoordinates != showCoordinates ||
-      oldDelegate.offset != offset;
+      oldDelegate.offset != offset ||
+      oldDelegate.elevated != elevated;
 }

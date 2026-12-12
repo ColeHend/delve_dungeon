@@ -1,0 +1,211 @@
+import 'package:flutter/material.dart';
+
+import '../delve_theme.dart';
+
+/// The design's keyboard focus mark: `outline: 2px solid #E2A84B;
+/// outline-offset: 2px` on `:focus-visible` (Main.dc.html, Rules.dc.html).
+///
+/// Paints outside the child's box, so it never changes layout.
+class DelveFocusRing extends StatelessWidget {
+  /// Draws the ring around [child] while [focused]. [radius] is the child's
+  /// own corner radius; the ring follows it, grown by the offset.
+  const DelveFocusRing({
+    super.key,
+    required this.child,
+    required this.focused,
+    this.radius = 10,
+  });
+
+  final Widget child;
+  final bool focused;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+        foregroundPainter: focused ? _RingPainter(radius) : null,
+        child: child,
+      );
+}
+
+class _RingPainter extends CustomPainter {
+  _RingPainter(this.radius);
+  final double radius;
+
+  // 2 px offset plus half the 2 px stroke.
+  static const _grow = 3.0;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = (Offset.zero & size).inflate(_grow);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(r, Radius.circular(radius + _grow)),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..color = DelveColors.primary,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_RingPainter old) => old.radius != radius;
+}
+
+/// Interaction state handed to a [DelveTapTarget] builder.
+@immutable
+class DelveTapState {
+  /// See [DelveTapTarget].
+  const DelveTapState({
+    required this.enabled,
+    required this.hovered,
+    required this.pressed,
+    required this.focused,
+  });
+
+  final bool enabled;
+  final bool hovered;
+  final bool pressed;
+
+  /// Keyboard focus (the design's `:focus-visible`), not pointer focus.
+  final bool focused;
+}
+
+/// The behavior every custom control in the kit shares: tap and pointer
+/// press, Enter / Space activation, keyboard focus with [DelveFocusRing],
+/// a click (or not-allowed when disabled) cursor, an optional tooltip, and
+/// one semantics node carrying the control's role and state.
+///
+/// Built for the artboards' `<button>`s (Main, Phone-Generate, Phone-Map,
+/// Rules). The hit target is the whole built box.
+class DelveTapTarget extends StatefulWidget {
+  /// Builds an interactive box. [onTap] null disables it: no taps, not
+  /// focusable, semantics enabled = false.
+  ///
+  /// [semanticLabel] replaces the text of the built child for screen
+  /// readers (the design's aria-label); without it the child's own text is
+  /// read. [toggled] and [selected] set those semantics flags when non-null.
+  const DelveTapTarget({
+    super.key,
+    required this.builder,
+    this.onTap,
+    this.semanticLabel,
+    this.semanticHint,
+    this.semanticValue,
+    this.tooltip,
+    this.focusRadius = 10,
+    this.button = true,
+    this.toggled,
+    this.selected,
+    this.inMutuallyExclusiveGroup = false,
+    this.focusNode,
+    this.autofocus = false,
+  });
+
+  final Widget Function(BuildContext context, DelveTapState state) builder;
+  final VoidCallback? onTap;
+  final String? semanticLabel;
+  final String? semanticHint;
+  final String? semanticValue;
+  final String? tooltip;
+  final double focusRadius;
+  final bool button;
+  final bool? toggled;
+  final bool? selected;
+  final bool inMutuallyExclusiveGroup;
+  final FocusNode? focusNode;
+  final bool autofocus;
+
+  @override
+  State<DelveTapTarget> createState() => _DelveTapTargetState();
+}
+
+class _DelveTapTargetState extends State<DelveTapTarget> {
+  bool _hovered = false;
+  bool _pressed = false;
+  bool _focused = false;
+
+  bool get _enabled => widget.onTap != null;
+
+  void _setPressed(bool v) {
+    if (_pressed != v && mounted) setState(() => _pressed = v);
+  }
+
+  @override
+  void didUpdateWidget(DelveTapTarget old) {
+    super.didUpdateWidget(old);
+    if (!_enabled) {
+      _pressed = false;
+      _hovered = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = _enabled;
+    final state = DelveTapState(
+      enabled: enabled,
+      hovered: enabled && _hovered,
+      pressed: enabled && _pressed,
+      focused: enabled && _focused,
+    );
+    Widget content = widget.builder(context, state);
+    if (widget.semanticLabel != null) {
+      content = ExcludeSemantics(child: content);
+    }
+    content = DelveFocusRing(
+      focused: state.focused,
+      radius: widget.focusRadius,
+      child: content,
+    );
+    content = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: true,
+      onTap: enabled ? widget.onTap : null,
+      onTapDown: enabled ? (_) => _setPressed(true) : null,
+      onTapUp: enabled ? (_) => _setPressed(false) : null,
+      onTapCancel: enabled ? () => _setPressed(false) : null,
+      child: content,
+    );
+    content = FocusableActionDetector(
+      enabled: enabled,
+      focusNode: widget.focusNode,
+      autofocus: widget.autofocus,
+      mouseCursor:
+          enabled ? SystemMouseCursors.click : SystemMouseCursors.forbidden,
+      actions: <Type, Action<Intent>>{
+        ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
+          widget.onTap?.call();
+          return null;
+        }),
+      },
+      onShowFocusHighlight: (v) => setState(() => _focused = v),
+      onShowHoverHighlight: (v) => setState(() => _hovered = v),
+      child: content,
+    );
+    content = Semantics(
+      container: true,
+      button: widget.button,
+      enabled: enabled,
+      toggled: widget.toggled,
+      selected: widget.selected,
+      inMutuallyExclusiveGroup: widget.inMutuallyExclusiveGroup ? true : null,
+      label: widget.semanticLabel,
+      hint: widget.semanticHint,
+      value: widget.semanticValue,
+      onTap: enabled ? widget.onTap : null,
+      child: content,
+    );
+    if (widget.tooltip != null && widget.tooltip!.isNotEmpty) {
+      content = Tooltip(
+        message: widget.tooltip!,
+        excludeFromSemantics: true,
+        child: content,
+      );
+    }
+    return content;
+  }
+}
+
+/// Fades a disabled control to [DelveOpacity.disabled] (`opacity: .45` in
+/// the artboards).
+Widget delveDisabledFade({required bool enabled, required Widget child}) =>
+    enabled ? child : Opacity(opacity: DelveOpacity.disabled, child: child);

@@ -236,6 +236,11 @@ class DelveDensity extends ThemeExtension<DelveDensity> {
     iconButtonRadius: 8,
   );
 
+  /// The density registered on the nearest [Theme] (see [delveTheme]), or
+  /// [phone] when the theme has none.
+  static DelveDensity of(BuildContext context) =>
+      Theme.of(context).extension<DelveDensity>() ?? phone;
+
   /// Height of one size segment (S M L H G).
   final double segmentHeight;
 

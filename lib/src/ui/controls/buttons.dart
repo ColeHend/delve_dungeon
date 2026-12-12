@@ -1,0 +1,237 @@
+import 'package:flutter/material.dart';
+
+import '../delve_icons.dart';
+import '../delve_theme.dart';
+import 'focus_ring.dart';
+import 'kit_style.dart';
+
+Widget _labelWithIcon({
+  required String label,
+  required Widget? icon,
+  required double gap,
+  required double iconSize,
+  required Color color,
+  required TextStyle style,
+}) {
+  final text =
+      Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
+  if (icon == null) return text;
+  return Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      IconTheme(
+        data: IconThemeData(color: color, size: iconSize),
+        child: icon,
+      ),
+      SizedBox(width: gap),
+      Flexible(child: text),
+    ],
+  );
+}
+
+/// The brass call to action: Generate dungeon (Phone-Generate.dc.html line
+/// 84, Main.dc.html line 111) and Save rules (Rules.dc.html).
+///
+/// Phone 52 px r14 16/700; desktop 48 px r12 15/700; [compact] 40 px r10
+/// 13/700 with padding 0 16 (Save rules). Icon 20 px, gap 10. Hover and
+/// press lighten to #F2C67D. The non-compact button fills the parent's
+/// width when that width is bounded. Disabled at opacity .45.
+class DelvePrimaryButton extends StatelessWidget {
+  /// A brass button labelled [label], with an optional leading [icon]
+  /// (usually a [DelveIcon]; it is sized and colored for you).
+  const DelvePrimaryButton({
+    super.key,
+    required this.label,
+    this.icon,
+    this.onPressed,
+    this.compact = false,
+  });
+
+  final String label;
+  final Widget? icon;
+  final VoidCallback? onPressed;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = DelveDensity.of(context);
+    final double h = compact ? 40 : d.ctaHeight;
+    final double r = compact ? DelveRadii.control : d.ctaRadius;
+    final double fs = compact ? 13 : (d.isDesktop ? 15 : 16);
+    final Widget button = delveDisabledFade(
+      enabled: onPressed != null,
+      child: DelveTapTarget(
+        onTap: onPressed,
+        focusRadius: r,
+        builder: (context, state) => AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          height: h,
+          padding: EdgeInsets.symmetric(horizontal: compact ? 16 : 20),
+          decoration: BoxDecoration(
+            color: state.hovered || state.pressed
+                ? DelveColors.primaryHover
+                : DelveColors.primary,
+            borderRadius: BorderRadius.circular(r),
+          ),
+          child: Center(
+              widthFactor: 1,
+              child: _labelWithIcon(
+                label: label,
+                icon: icon,
+                gap: 10,
+                iconSize: 20,
+                color: DelveColors.onPrimary,
+                style: kitInter(fs,
+                    weight: FontWeight.w700, color: DelveColors.onPrimary),
+              )),
+        ),
+      ),
+    );
+    if (compact) return button;
+    return LayoutBuilder(
+      builder: (context, constraints) => constraints.hasBoundedWidth
+          ? SizedBox(width: constraints.maxWidth, child: button)
+          : button,
+    );
+  }
+}
+
+/// A transparent bordered button: Reroll (Phone-Loot.dc.html), Reset to
+/// defaults (Rules.dc.html), and with [small] the desktop Reroll items
+/// (Main.dc.html line 204).
+///
+/// 40 px r10, padding 0 12, #2E3950 border, #C9D0DC 13/600, 15 px icon with
+/// gap 6. [small]: 30 px r8, padding 0 10, 12/600, 14 px icon.
+class DelveOutlinedButton extends StatelessWidget {
+  /// An outlined button labelled [label] with an optional leading [icon].
+  const DelveOutlinedButton({
+    super.key,
+    required this.label,
+    this.icon,
+    this.onPressed,
+    this.small = false,
+  });
+
+  final String label;
+  final Widget? icon;
+  final VoidCallback? onPressed;
+  final bool small;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = small ? DelveRadii.small : DelveRadii.control;
+    return delveDisabledFade(
+      enabled: onPressed != null,
+      child: DelveTapTarget(
+        onTap: onPressed,
+        focusRadius: r,
+        builder: (context, state) => Container(
+          height: small ? 30 : 40,
+          padding: EdgeInsets.symmetric(horizontal: small ? 10 : 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(r),
+            border: Border.all(color: DelveColors.outlineStrong),
+          ),
+          child: Center(
+              widthFactor: 1,
+              child: _labelWithIcon(
+                label: label,
+                icon: icon,
+                gap: 6,
+                iconSize: small ? 14 : 15,
+                color: DelveColors.onSurfaceSoft,
+                style: kitInter(small ? 12 : 13,
+                    weight: FontWeight.w600, color: DelveColors.onSurfaceSoft),
+              )),
+        ),
+      ),
+    );
+  }
+}
+
+/// The raised header button: Export (Main.dc.html line 45).
+///
+/// 36 px r10, padding 0 14, #1B2332 fill, #2E3950 border, #E8ECF3 13/600,
+/// 16 px icon with gap 8.
+class DelveRaisedButton extends StatelessWidget {
+  /// A raised button labelled [label] with an optional leading [icon].
+  const DelveRaisedButton({
+    super.key,
+    required this.label,
+    this.icon,
+    this.onPressed,
+  });
+
+  final String label;
+  final Widget? icon;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => delveDisabledFade(
+        enabled: onPressed != null,
+        child: DelveTapTarget(
+          onTap: onPressed,
+          focusRadius: DelveRadii.control,
+          builder: (context, state) => Container(
+            height: 36,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              color: DelveColors.controlRaised,
+              borderRadius: BorderRadius.circular(DelveRadii.control),
+              border: Border.all(color: DelveColors.outlineStrong),
+            ),
+            child: Center(
+                widthFactor: 1,
+                child: _labelWithIcon(
+                  label: label,
+                  icon: icon,
+                  gap: 8,
+                  iconSize: 16,
+                  color: DelveColors.onSurface,
+                  style: kitInter(13, weight: FontWeight.w600),
+                )),
+          ),
+        ),
+      );
+}
+
+/// The small brass dice beside the Rooms label (Main.dc.html line 70):
+/// 28 x 24 r7, #2E3950 border on #182030, 15 px dice icon.
+class DelveDiceButton extends StatelessWidget {
+  /// A dice button showing [tooltip] ("Roll in range"). [semanticLabel]
+  /// is its accessible name, defaulting to [tooltip]; the design uses
+  /// "Roll a room count in range".
+  const DelveDiceButton({
+    super.key,
+    required this.onPressed,
+    required this.tooltip,
+    this.semanticLabel,
+  });
+
+  final VoidCallback? onPressed;
+  final String tooltip;
+  final String? semanticLabel;
+
+  @override
+  Widget build(BuildContext context) => delveDisabledFade(
+        enabled: onPressed != null,
+        child: DelveTapTarget(
+          onTap: onPressed,
+          tooltip: tooltip,
+          semanticLabel: semanticLabel ?? tooltip,
+          focusRadius: DelveRadii.toggleDesktop,
+          builder: (context, state) => Container(
+            width: 28,
+            height: 24,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: DelveColors.surfaceContainer,
+              borderRadius: BorderRadius.circular(DelveRadii.toggleDesktop),
+              border: Border.all(color: DelveColors.outlineStrong),
+            ),
+            child: const DelveIcon(DelveIcons.dice,
+                size: 15, color: DelveColors.primary),
+          ),
+        ),
+      );
+}

@@ -1,0 +1,62 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../core/dungeon_generator.dart';
+import '../delve_icons.dart';
+import '../delve_theme.dart';
+import 'focus_ring.dart';
+
+/// The seed button in the desktop header (Main.dc.html line 44): 36 px r10,
+/// padding 0 12, #2E3950 border on #131924, mono 12.5 "Seed" in #8792A8,
+/// the seed in #C9D0DC and a 15 px copy icon, gap 8.
+///
+/// Tapping copies [formatSeed] of the seed to the clipboard and shows a
+/// "Seed copied" snack bar.
+class SeedChip extends StatelessWidget {
+  /// A chip for [seed]. [onCopied] runs after the clipboard write.
+  const SeedChip({super.key, required this.seed, this.onCopied});
+
+  final int seed;
+  final VoidCallback? onCopied;
+
+  Future<void> _copy(BuildContext context) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    await Clipboard.setData(ClipboardData(text: formatSeed(seed)));
+    messenger
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('Seed copied')));
+    onCopied?.call();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = formatSeed(seed);
+    return DelveTapTarget(
+      onTap: () => _copy(context),
+      semanticLabel: 'Copy seed $text',
+      tooltip: 'Copy seed',
+      focusRadius: DelveRadii.control,
+      builder: (context, state) => Container(
+        height: 36,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: DelveColors.surface,
+          borderRadius: BorderRadius.circular(DelveRadii.control),
+          border: Border.all(color: DelveColors.outlineStrong),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Seed', style: DelveText.mono(12.5, color: DelveColors.muted)),
+            const SizedBox(width: 8),
+            Text(text,
+                style: DelveText.mono(12.5, color: DelveColors.onSurfaceSoft)),
+            const SizedBox(width: 8),
+            const DelveIcon(DelveIcons.copy,
+                size: 15, color: DelveColors.onSurfaceSoft),
+          ],
+        ),
+      ),
+    );
+  }
+}

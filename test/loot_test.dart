@@ -32,7 +32,8 @@ void main() {
     expect(r.goldFormula, '6 × 8 rooms × 25');
   });
 
-  test('your worked example: Medium, CR 4, 5 rooms scores 9, Uncommon, 500 gp', () {
+  test('your worked example: Medium, CR 4, 5 rooms scores 9, Uncommon, 500 gp',
+      () {
     final r = calc.calculate(
         cr: 4,
         size: DungeonSize.medium,
@@ -138,7 +139,8 @@ void main() {
     expect(r.gold, 50);
   });
 
-  test('params: No combat only for puzzle and traps, and it blocks the boss', () {
+  test('params: No combat only for puzzle and traps, and it blocks the boss',
+      () {
     const puzzle = DungeonParams(
         cr: 3,
         size: DungeonSize.medium,

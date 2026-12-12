@@ -84,8 +84,10 @@ class LootResult {
     return null;
   }
 
-  List<LootItem> itemsInRoom(int roomNumber) =>
-      [for (final item in items) if (item.roomNumber == roomNumber) item];
+  List<LootItem> itemsInRoom(int roomNumber) => [
+        for (final item in items)
+          if (item.roomNumber == roomNumber) item
+      ];
 }
 
 /// Applies [HouseRules] to a dungeon. Seeded, so the same seed, settings and
@@ -130,8 +132,9 @@ class LootCalculator {
     final count = r.nextInt(band.minItems, band.maxItems);
     final tops = math.min(rules.topPrizes, count);
     final afterTop = count - tops;
-    var runners =
-        afterTop >= 2 ? r.nextInt(rules.runnerUpMin, rules.runnerUpMax) : rules.runnerUpMin;
+    var runners = afterTop >= 2
+        ? r.nextInt(rules.runnerUpMin, rules.runnerUpMax)
+        : rules.runnerUpMin;
     runners = math.max(0, math.min(runners, afterTop));
 
     final rarities = <Rarity>[
@@ -161,7 +164,8 @@ class LootCalculator {
       final rarity = rarities[i];
       final bag = bags[rarity]!;
       final used = usedFromBag[rarity]!;
-      final name = bag.isEmpty ? '${rarity.label} item' : bag[used % bag.length];
+      final name =
+          bag.isEmpty ? '${rarity.label} item' : bag[used % bag.length];
       usedFromBag[rarity] = used + 1;
       final isTop = i < tops;
       all.add(LootItem(
@@ -184,7 +188,12 @@ class LootCalculator {
       cap: cap,
       topRarity: top,
       rolledCount: count,
-      items: deadEnd ? [for (final it in all) if (!it.isTopPrize) it] : all,
+      items: deadEnd
+          ? [
+              for (final it in all)
+                if (!it.isTopPrize) it
+            ]
+          : all,
       deadEnd: deadEnd,
       gold: gold,
       goldFormula: formula,
