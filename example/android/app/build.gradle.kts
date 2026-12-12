@@ -29,6 +29,14 @@ android {
         versionName = flutter.versionName
     }
 
+    // Release builds otherwise run "lint vital" over every plugin. Under AGP
+    // 9.3 lint itself crashes on file_selector_android's Java doc comments
+    // (NoSuchMethodError in JavaDocParser), failing the build at random.
+    // The check finds nothing in this app; run `./gradlew lint` to lint.
+    lint {
+        checkReleaseBuilds = false
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.

@@ -1,7 +1,8 @@
 # delve_dungeon
 
-The Dart side of Delve: seeded dungeon generation, your loot rules, and the
-classic blue map painter from the design.
+Delve: seeded dungeon generation, your loot rules, the map painter and the
+widget kit from the design, plus the app built from them (phone flow, desktop
+editor, House rules page).
 
 ```
 lib/
@@ -9,18 +10,62 @@ lib/
   src/core/                     pure Dart, no Flutter imports
     rng.dart                    Mulberry32 seeded random numbers
     models.dart                 sizes, dangers, rarities, rooms, doors, layout, walls
-    house_rules.dart            every number the generator uses, with JSON save/load
+    house_rules.dart            every number the generator uses: JSON save/load,
+                                editing helpers, validate()
     layout_generator.dart       rooms, corridors, doors, traps, stairs, numbering
     loot_calculator.dart        loot score, rarity cap, item spread, gold
     names.dart                  "Undercroft of the Weeping Bell"
     dungeon_generator.dart      DungeonParams, Dungeon, DungeonGenerator, helpers
+    share_code.dart             "DELVE1." share codes: settings + house rules
+    rules_explain.dart          the step-by-step loot explanation (Check a dungeon)
   src/ui/
-    delve_theme.dart            colors, rarity colors, map palettes, ThemeData
+    delve_theme.dart            colors, radii, shadows, type, DelveDensity, ThemeData
+    delve_icons.dart            the design's icons as painted paths
     dungeon_map.dart            DungeonMap widget + DungeonMapPainter
-test/                           pins the design prototype's outputs
-example/                        one-screen demo app (the thing you run)
+    map_glyphs.dart, map_legend.dart, map_frame.dart
+                                glyphs, legend, desktop map well, phone viewport, zoom
+    map_image.dart              renderDungeonMapPng (map export)
+    rarity_widgets.dart, loot_panel.dart, room_detail.dart
+                                rarity ladder and tags, loot panel, room detail
+    controls/                   segmented, size picker, stepper, pill, switch,
+                                buttons, tool palette, sheet, callout, seed chip...
+test/                           pins the design prototype's outputs, kit and map tests
+example/lib/                    the Delve app (the thing you run)
+  main.dart                     loads saved prefs, picks phone or desktop layout
+  app/                          DungeonSession (state, undo), prefs, export, shell
+  phone/                        New dungeon, Map, Room and Loot sheets, More menu
+  desktop/                      editor: top bar, generator panel, map pane, inspector
+  rules/                        House rules page and its Check a dungeon panel
 tool/package.sh                 builds the APK and Linux zip into dist/
 ```
+
+## The app
+
+One app, two layouts, picked by window size:
+
+- **Phone** (narrower than 840 dp, or shorter than 500 dp, so a phone in
+  landscape too): New dungeon form with a live loot preview, then the map.
+  Tap a room for the Room sheet (purpose, loot, doors, DM notes); tap the
+  Loot bar for the Loot sheet. Swipe a sheet down or press Back to close it.
+  The ⋯ menu copies the seed or a share code, shares the map image, switches
+  the map style and coordinates, and opens House rules.
+- **Desktop** (840 dp and wider): the editor. Generator panel, map and
+  inspector in three columns that scroll on their own from 1280 dp; below
+  that, the map and inspector stack to the right of the panel. Changes apply
+  live. Undo and redo with Ctrl+Z and Ctrl+Shift+Z (or Ctrl+Y). Export copies
+  a share code or saves the map as a PNG.
+- **House rules** (top bar tab on desktop, link on the phone form): every
+  range, cap, modifier, rarity spread and item pool the generator uses, with
+  a Check a dungeon panel that explains the loot step by step. Saved rules
+  stay between runs and rebuild the current dungeon on the same seed.
+
+The map editing tools are drawn as in the design but only Select works; the
+others are disabled ("Editing coming later"). DM notes and room purposes last
+for the session only.
+
+The app adds three packages to the library's own: `shared_preferences` (map
+style and house rules), `file_selector` (the Linux save dialog for the map
+PNG) and `share_plus` (the Android share sheet for it).
 
 ## Run and build the app
 
@@ -73,7 +118,7 @@ It builds release versions and puts them in `dist/`:
 
 | File | What it is |
 | --- | --- |
-| `dist/Delve-0.1.0.apk` | Installs on any Android phone (about 70 MB) |
+| `dist/Delve-0.1.0.apk` | Installs on any Android phone (about 75 MB) |
 | `dist/Delve-0.1.0-linux-x64.zip` | A `Delve` folder to unzip and run on a Linux desktop |
 
 The script runs `flutter build` for you. To run those builds yourself:
@@ -83,6 +128,11 @@ cd example
 flutter build apk --release      # build/app/outputs/flutter-apk/app-release.apk
 flutter build linux --release    # build/linux/x64/release/bundle/delve
 ```
+
+Release Android builds skip lint (`checkReleaseBuilds = false` in
+`example/android/app/build.gradle.kts`): under AGP 9.3, lint crashes on a
+plugin's Java sources now and then and fails the build. Run
+`./gradlew lint` in `example/android` to lint on purpose.
 
 ### Install the APK on your phone
 
@@ -170,14 +220,19 @@ DungeonMap(
   palette: MapPalette.classicBlue,    // or parchment, night
   view: MapView.dm,                   // players hides traps, loot, secret doors
   loot: dungeon.loot.items,
-  showBossMarker: dungeon.params.bossApplies,
+  showBossMarker: dungeon.params.showsBossMarker,
   showCoordinates: true,              // A–Y across, 1–25 down
   selectedRoom: selected,
   onRoomTap: (room) => setState(() => selected = room.number),
 )
 ```
 
-Wrap it in an `InteractiveViewer` for pinch zoom on phones.
+Wrap it in an `InteractiveViewer` for pinch zoom on phones, or use the kit's
+`PhoneMapViewport` (phone) and `MapWell` (desktop) from the design.
+
+Share a dungeon as text: `ShareCode.encode(params, rules)` gives a
+`DELVE1.…` code and `ShareCode.parse(text)` reads it back (or a bare seed),
+never throwing on bad input.
 
 ## Same seed, same dungeon as the design
 
@@ -209,9 +264,15 @@ Each of these is one place in `loot_calculator.dart` or `DungeonParams`.
 ## Tests
 
 ```
-flutter test                    # package: parity suites, map widget tests, theme/fonts
-cd example && flutter test      # example app UI flow at 360 and 1280 dp wide
+flutter test                    # package: parity suites, kit, map, theme/fonts, share codes
+cd example && flutter test      # the app: phone, desktop and House rules flows,
+                                # accessibility (semantics, text scale, keyboard), goldens
 ```
+
+Golden tests (screens compared against PNGs in `test/goldens/`) are tagged
+`golden` and only match on Linux; elsewhere run
+`flutter test --exclude-tags golden`. After a deliberate visual change,
+`flutter test --update-goldens`, then look at the new PNGs before committing.
 
 The expected values in `test/` were produced by the prototype, so a pass
 means the Dart build matches the design seed for seed.
