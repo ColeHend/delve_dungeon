@@ -207,9 +207,11 @@ class RoomDetail extends StatefulWidget {
     };
   }
 
-  /// The locked and secret doors on [room]'s walls.
+  /// The locked and secret doors on [room]'s walls, read from the floor
+  /// that holds it.
   static List<Opening> notableDoors(Dungeon dungeon, Room room) => [
-        for (final o in dungeon.layout.openingsFor(room))
+        for (final o in dungeon.floors[dungeon.floorOf(room.number) ?? 0]
+            .openingsFor(room))
           if (o.type == DoorType.locked || o.type == DoorType.secret) o,
       ];
 

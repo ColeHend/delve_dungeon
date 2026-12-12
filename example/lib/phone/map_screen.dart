@@ -270,6 +270,7 @@ class _MapBox extends StatelessWidget {
         selectedRoom: session.selectedRoom,
         loot: d.loot.items,
         showBossMarker: d.params.showsBossMarker,
+        bossRoomNumber: d.finalRoom?.number,
         showCoordinates: coords,
         roomLabel: d.roomLabel,
         onRoomTap: (r) => session.selectRoom(r.number),
@@ -292,10 +293,14 @@ class _Hint extends StatelessWidget {
 
   static const _hint = 'Tap a room to open it. Pinch to zoom.';
 
+  /// The warning, counted across every floor (for one floor, that floor's
+  /// placed and asked-for rooms).
   static String _crowded(DungeonSession session) {
-    final layout = session.dungeon.layout;
+    final dungeon = session.dungeon;
+    final layout = dungeon.layout;
     final n = suggestedGridSize(layout.requestedRooms);
-    return 'Only ${layout.placedRooms} of ${layout.requestedRooms} '
+    return 'Only ${dungeon.totalRooms} of '
+        '${layout.requestedRooms * dungeon.floors.length} '
         'rooms fit. Try a $n×$n grid.';
   }
 
@@ -303,7 +308,7 @@ class _Hint extends StatelessWidget {
   /// size.
   static double height(
       BuildContext context, DungeonSession session, double width) {
-    final crowded = session.dungeon.layout.crowded;
+    final crowded = session.dungeon.crowded;
     final painter = TextPainter(
       text: TextSpan(
         text: crowded ? _crowded(session) : _hint,
@@ -321,8 +326,7 @@ class _Hint extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final layout = session.dungeon.layout;
-    if (layout.crowded) {
+    if (session.dungeon.crowded) {
       return DangerCallout(
         key: const ValueKey('phone-map-crowded'),
         message: _crowded(session),

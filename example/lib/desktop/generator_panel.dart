@@ -50,7 +50,8 @@ class GeneratorPanel extends StatelessWidget {
     final p = session.params;
     final rules = session.rules;
     final band = rules.band(p.size);
-    final layout = session.dungeon.layout;
+    final dungeon = session.dungeon;
+    final layout = dungeon.layout;
     final apply = session.apply;
     final noCombat = p.noCombatApplies;
     final canNoCombat = p.danger.allowsNoCombat;
@@ -257,12 +258,15 @@ class GeneratorPanel extends StatelessWidget {
               '${DungeonParams.minGrid}–${DungeonParams.maxGrid}.',
               style: TextStyle(fontSize: 12, color: DelveColors.muted),
             ),
-            if (layout.crowded) ...[
+            // Any floor short of rooms counts; the totals cover every floor
+            // (for one floor they are that floor's placed and asked-for).
+            if (dungeon.crowded) ...[
               titleGap,
               DangerCallout(
                 key: crowdedCalloutKey,
-                message: 'Only ${layout.placedRooms} of '
-                    '${layout.requestedRooms} rooms fit on this grid.',
+                message: 'Only ${dungeon.totalRooms} of '
+                    '${layout.requestedRooms * dungeon.floors.length} rooms '
+                    'fit on this grid.',
                 actionLabel: 'Use $suggested×$suggested',
                 onAction: () => apply(
                     p.copyWith(gridWidth: suggested, gridHeight: suggested)),

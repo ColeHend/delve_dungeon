@@ -339,6 +339,7 @@ Future<ExportOutcome> saveMapPng(BuildContext context, DungeonSession session,
       view: session.view,
       loot: session.view == MapView.dm ? d.loot : null,
       showBossMarker: d.params.showsBossMarker,
+      bossRoomNumber: d.finalRoom?.number,
       roomLabel: d.roomLabel,
     );
     outcome = await target.savePng(bytes, mapFileName(session.displayName));

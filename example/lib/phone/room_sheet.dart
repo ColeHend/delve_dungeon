@@ -11,7 +11,7 @@ Widget phoneRoomDetail(DungeonSession session, Dungeon dungeon, int n) =>
     RoomDetail(
       key: ValueKey('room-detail-$n'),
       dungeon: dungeon,
-      room: dungeon.layout.roomByNumber(n),
+      room: dungeon.roomByNumber(n)!.room,
       view: session.view,
       purpose: session.purposeOverrides[n],
       onPurposeChanged: (p) => session.setPurpose(n, p),

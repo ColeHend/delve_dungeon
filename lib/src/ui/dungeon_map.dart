@@ -32,6 +32,7 @@ class DungeonMap extends StatelessWidget {
     this.selectedRoom,
     this.loot = const [],
     this.showBossMarker = false,
+    this.bossRoomNumber,
     this.showCoordinates = false,
     this.elevated = false,
     this.roomLabel,
@@ -56,9 +57,15 @@ class DungeonMap extends StatelessWidget {
   /// Items to pin on the map in the DM view.
   final List<LootItem> loot;
 
-  /// Draws a skull in the ending room (DM view, cells of 14 px or more).
+  /// Draws a skull in the boss's room (DM view, cells of 14 px or more).
   /// Pass `DungeonParams.showsBossMarker`.
   final bool showBossMarker;
+
+  /// Number of the room the skull goes in, normally `Dungeon.finalRoom`.
+  /// No skull is drawn when that room is not on [layout] (another floor).
+  /// Null picks the layout's own final room: its ending room, else (when it
+  /// has no stairs down) its highest-numbered room.
+  final int? bossRoomNumber;
 
   /// Letters across the top and numbers down the side, for calling squares
   /// at the table ("move to K12").
@@ -108,6 +115,7 @@ class DungeonMap extends StatelessWidget {
         selectedRoom: selectedRoom,
         loot: loot,
         showBossMarker: showBossMarker,
+        bossRoomNumber: bossRoomNumber,
         showCoordinates: showCoordinates,
         offset: Offset(left, top),
         elevated: elevated,
@@ -271,6 +279,7 @@ class DungeonMapPainter extends CustomPainter {
     this.selectedRoom,
     this.loot = const [],
     this.showBossMarker = false,
+    this.bossRoomNumber,
     this.showCoordinates = false,
     this.offset = Offset.zero,
     this.elevated = false,
@@ -286,6 +295,9 @@ class DungeonMapPainter extends CustomPainter {
   final int? selectedRoom;
   final List<LootItem> loot;
   final bool showBossMarker;
+
+  /// See [DungeonMap.bossRoomNumber].
+  final int? bossRoomNumber;
   final bool showCoordinates;
 
   /// Top-left corner of the map inside the canvas (room for coordinates).
@@ -331,8 +343,8 @@ class DungeonMapPainter extends CustomPainter {
     if (selected != null) _paintSelection(canvas, selected);
     if (dm) _paintLoot(canvas);
     _paintLabels(canvas, selected);
-    if (dm && showBossMarker && s >= 14 && layout.rooms.isNotEmpty) {
-      final end = layout.endingRoom;
+    final end = dm && showBossMarker && s >= 14 ? _bossRoom() : null;
+    if (end != null) {
       MapGlyphs.bossSkull(
         canvas,
         Offset(
@@ -340,6 +352,16 @@ class DungeonMapPainter extends CustomPainter {
       );
     }
     canvas.restore();
+  }
+
+  Room? _bossRoom() {
+    final n = bossRoomNumber;
+    if (n != null) return layout.roomByNumberOrNull(n);
+    final end = layout.endingRoom;
+    if (end != null || layout.stairsDown != null || layout.rooms.isEmpty) {
+      return end;
+    }
+    return layout.rooms.reduce((a, b) => b.number > a.number ? b : a);
   }
 
   /// `box-shadow: 0 0 0 2px wall[, 0 14px 40px rgba(0,0,0,.5)]`: a solid
@@ -427,12 +449,13 @@ class DungeonMapPainter extends CustomPainter {
   }
 
   void _paintStairs(Canvas canvas) {
-    if (layout.rooms.isEmpty) return;
+    final stairs = layout.stairs;
+    if (layout.rooms.isEmpty || stairs == null) return;
     final s = cellSize;
     final inset = s >= 18 ? 3.0 : 2.0;
     final box = Rect.fromLTWH(
-      layout.stairs.x * s + inset,
-      layout.stairs.y * s + inset,
+      stairs.x * s + inset,
+      stairs.y * s + inset,
       s - inset * 2,
       s - inset * 2,
     );
@@ -588,6 +611,7 @@ class DungeonMapPainter extends CustomPainter {
       oldDelegate.selectedRoom != selectedRoom ||
       !identical(oldDelegate.loot, loot) ||
       oldDelegate.showBossMarker != showBossMarker ||
+      oldDelegate.bossRoomNumber != bossRoomNumber ||
       oldDelegate.showCoordinates != showCoordinates ||
       oldDelegate.offset != offset ||
       oldDelegate.elevated != elevated;

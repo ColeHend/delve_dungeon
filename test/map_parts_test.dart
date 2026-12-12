@@ -87,7 +87,7 @@ void main() {
     testWidgets('roomLabel names the room; no tap action without onRoomTap',
         (tester) async {
       final handle = tester.ensureSemantics();
-      final end = _layout.endingRoom;
+      final end = _layout.endingRoom!;
       await _pump(
         tester,
         DungeonMap(

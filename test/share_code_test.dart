@@ -57,12 +57,210 @@ List<DungeonParams> _variedParams() {
 String _lootKey(LootResult l) =>
     '${l.score}|${l.topRarity}|${l.gold}|${l.goldFormula}|${l.items}';
 
+// Share codes written before floors existed, by the code of commit
+// 783c6df. A one-floor code must keep these exact bytes.
+const _pinDefaults =
+    'DELVE1.eyJ2IjoxLCJwYXJhbXMiOnsiY3IiOjYsInNpemUiOiJsYXJnZSIsInJvb21zI'
+    'jo4LCJkYW5nZXIiOiJob3JkZSIsImJvc3MiOnRydWUsIm5vQ29tYmF0IjpmYWxzZSwiZ'
+    'GVhZEVuZCI6ZmFsc2UsImdyaWRXaWR0aCI6MjUsImdyaWRIZWlnaHQiOjI1LCJzZWVkI'
+    'joyMDEzMDAzMTgyLCJsb290Tm9uY2UiOjB9LCJydWxlcyI6eyJzaXplcyI6eyJzbWFsb'
+    'CI6eyJtaW5Sb29tcyI6MiwibWF4Um9vbXMiOjQsInN0ZXBwZXJNYXhSb29tcyI6NCwib'
+    'WluSXRlbXMiOjIsIm1heEl0ZW1zIjozfSwibWVkaXVtIjp7Im1pblJvb21zIjo0LCJtY'
+    'XhSb29tcyI6Niwic3RlcHBlck1heFJvb21zIjo2LCJtaW5JdGVtcyI6MywibWF4SXRlb'
+    'XMiOjV9LCJsYXJnZSI6eyJtaW5Sb29tcyI6NiwibWF4Um9vbXMiOjEwLCJzdGVwcGVyT'
+    'WF4Um9vbXMiOjEwLCJtaW5JdGVtcyI6NSwibWF4SXRlbXMiOjd9LCJodWdlIjp7Im1pb'
+    'lJvb21zIjoxMCwibWF4Um9vbXMiOjE1LCJzdGVwcGVyTWF4Um9vbXMiOjE1LCJtaW5Jd'
+    'GVtcyI6NywibWF4SXRlbXMiOjEwfSwiZ2FyZ2FudHVhbiI6eyJtaW5Sb29tcyI6MTUsI'
+    'm1heFJvb21zIjoyMCwic3RlcHBlck1heFJvb21zIjoyNCwibWluSXRlbXMiOjEwLCJtY'
+    'XhJdGVtcyI6MTR9fSwic2NvcmVCYW5kcyI6W3sibWluU2NvcmUiOjIsInJhcml0eSI6I'
+    'mNvbW1vbiJ9LHsibWluU2NvcmUiOjksInJhcml0eSI6InVuY29tbW9uIn0seyJtaW5TY'
+    '29yZSI6MTUsInJhcml0eSI6InJhcmUifSx7Im1pblNjb3JlIjoyMSwicmFyaXR5Ijoid'
+    'mVyeVJhcmUifSx7Im1pblNjb3JlIjoyOCwicmFyaXR5IjoibGVnZW5kYXJ5In1dLCJjY'
+    'XBzIjpbeyJtYXhDciI6NCwiY2FwIjoicmFyZSJ9LHsibWF4Q3IiOjEwLCJjYXAiOiJ2Z'
+    'XJ5UmFyZSJ9XSwiYm9zc0JvbnVzIjozLCJub0NvbWJhdEJvbnVzIjoxLCJkZWFkRW5kR'
+    '29sZE11bHRpcGxpZXIiOjIsImdvbGRQZXJDclBlclJvb20iOjI1LCJ0b3BQcml6ZXMiO'
+    'jEsInJ1bm5lclVwTWluIjoxLCJydW5uZXJVcE1heCI6MiwiaXRlbVBvb2xzIjp7ImNvb'
+    'W1vbiI6WyJQb3Rpb24gb2YgSGVhbGluZyIsIlBvdGlvbiBvZiBDbGltYmluZyIsIk1vb'
+    '24tVG91Y2hlZCBTd29yZCIsIkNsb2FrIG9mIE1hbnkgRmFzaGlvbnMiXSwidW5jb21tb'
+    '24iOlsiQmFnIG9mIEhvbGRpbmciLCIrMSBXZWFwb24iLCJHb2dnbGVzIG9mIE5pZ2h0I'
+    'iwiUG90aW9uIG9mIEdyZWF0ZXIgSGVhbGluZyJdLCJyYXJlIjpbIkRyYWdvbiBTbGF5Z'
+    'XIiLCJGbGFtZSBUb25ndWUiLCJSaW5nIG9mIFByb3RlY3Rpb24iLCJDbG9hayBvZiBEa'
+    'XNwbGFjZW1lbnQiXSwidmVyeVJhcmUiOlsiKzMgV2VhcG9uIiwiQW5pbWF0ZWQgU2hpZ'
+    'WxkIiwiQmVsdCBvZiBGaXJlIEdpYW50IFN0cmVuZ3RoIiwiUG90aW9uIG9mIFN1cHJlb'
+    'WUgSGVhbGluZyJdLCJsZWdlbmRhcnkiOlsiSG9seSBBdmVuZ2VyIiwiVm9ycGFsIFN3b'
+    '3JkIiwiTHVjayBCbGFkZSIsIlJpbmcgb2YgVGhyZWUgV2lzaGVzIl19fX0';
+
+const _pinVaried =
+    'DELVE1.eyJ2IjoxLCJwYXJhbXMiOnsiY3IiOjMsInNpemUiOiJzbWFsbCIsInJvb21zI'
+    'jozLCJkYW5nZXIiOiJtaXhlZCIsImJvc3MiOmZhbHNlLCJub0NvbWJhdCI6dHJ1ZSwiZ'
+    'GVhZEVuZCI6dHJ1ZSwiZ3JpZFdpZHRoIjozMCwiZ3JpZEhlaWdodCI6MjAsInNlZWQiO'
+    'jk5LCJsb290Tm9uY2UiOjJ9LCJydWxlcyI6eyJzaXplcyI6eyJzbWFsbCI6eyJtaW5Sb'
+    '29tcyI6MiwibWF4Um9vbXMiOjQsInN0ZXBwZXJNYXhSb29tcyI6NCwibWluSXRlbXMiO'
+    'jIsIm1heEl0ZW1zIjozfSwibWVkaXVtIjp7Im1pblJvb21zIjo0LCJtYXhSb29tcyI6N'
+    'iwic3RlcHBlck1heFJvb21zIjo2LCJtaW5JdGVtcyI6MywibWF4SXRlbXMiOjV9LCJsY'
+    'XJnZSI6eyJtaW5Sb29tcyI6NiwibWF4Um9vbXMiOjEwLCJzdGVwcGVyTWF4Um9vbXMiO'
+    'jEwLCJtaW5JdGVtcyI6NSwibWF4SXRlbXMiOjd9LCJodWdlIjp7Im1pblJvb21zIjoxM'
+    'CwibWF4Um9vbXMiOjE1LCJzdGVwcGVyTWF4Um9vbXMiOjE1LCJtaW5JdGVtcyI6Nywib'
+    'WF4SXRlbXMiOjEwfSwiZ2FyZ2FudHVhbiI6eyJtaW5Sb29tcyI6MTUsIm1heFJvb21zI'
+    'joyMCwic3RlcHBlck1heFJvb21zIjoyNCwibWluSXRlbXMiOjEwLCJtYXhJdGVtcyI6M'
+    'TR9fSwic2NvcmVCYW5kcyI6W3sibWluU2NvcmUiOjIsInJhcml0eSI6ImNvbW1vbiJ9L'
+    'HsibWluU2NvcmUiOjksInJhcml0eSI6InVuY29tbW9uIn0seyJtaW5TY29yZSI6MTUsI'
+    'nJhcml0eSI6InJhcmUifSx7Im1pblNjb3JlIjoyMSwicmFyaXR5IjoidmVyeVJhcmUif'
+    'Sx7Im1pblNjb3JlIjoyOCwicmFyaXR5IjoibGVnZW5kYXJ5In1dLCJjYXBzIjpbeyJtY'
+    'XhDciI6NCwiY2FwIjoicmFyZSJ9LHsibWF4Q3IiOjEwLCJjYXAiOiJ2ZXJ5UmFyZSJ9X'
+    'SwiYm9zc0JvbnVzIjozLCJub0NvbWJhdEJvbnVzIjoxLCJkZWFkRW5kR29sZE11bHRpc'
+    'GxpZXIiOjIsImdvbGRQZXJDclBlclJvb20iOjQwLCJ0b3BQcml6ZXMiOjEsInJ1bm5lc'
+    'lVwTWluIjoxLCJydW5uZXJVcE1heCI6MiwiaXRlbVBvb2xzIjp7ImNvbW1vbiI6WyJQb'
+    '3Rpb24gb2YgSGVhbGluZyIsIlBvdGlvbiBvZiBDbGltYmluZyIsIk1vb24tVG91Y2hlZ'
+    'CBTd29yZCIsIkNsb2FrIG9mIE1hbnkgRmFzaGlvbnMiXSwidW5jb21tb24iOlsiQmFnI'
+    'G9mIEhvbGRpbmciLCIrMSBXZWFwb24iLCJHb2dnbGVzIG9mIE5pZ2h0IiwiUG90aW9uI'
+    'G9mIEdyZWF0ZXIgSGVhbGluZyJdLCJyYXJlIjpbIkRyYWdvbiBTbGF5ZXIiLCJGbGFtZ'
+    'SBUb25ndWUiLCJSaW5nIG9mIFByb3RlY3Rpb24iLCJDbG9hayBvZiBEaXNwbGFjZW1lb'
+    'nQiXSwidmVyeVJhcmUiOlsiKzMgV2VhcG9uIiwiQW5pbWF0ZWQgU2hpZWxkIiwiQmVsd'
+    'CBvZiBGaXJlIEdpYW50IFN0cmVuZ3RoIiwiUG90aW9uIG9mIFN1cHJlbWUgSGVhbGluZ'
+    'yJdLCJsZWdlbmRhcnkiOlsiSG9seSBBdmVuZ2VyIiwiVm9ycGFsIFN3b3JkIiwiTHVja'
+    'yBCbGFkZSIsIlJpbmcgb2YgVGhyZWUgV2lzaGVzIl19fX0';
+
 /// base64url without padding of [json], behind the prefix.
 String _codeFor(Object? json) =>
     ShareCode.prefix +
     base64Url.encode(utf8.encode(jsonEncode(json))).replaceAll('=', '');
 
 void main() {
+  group('DELVE1 bytes never change', () {
+    test('defaults', () {
+      expect(ShareCode.encode(const DungeonParams(), HouseRules.defaults()),
+          _pinDefaults);
+    });
+
+    test('non-default settings and rules', () {
+      const p = DungeonParams(
+        cr: 3,
+        size: DungeonSize.small,
+        rooms: 3,
+        danger: Danger.mixed,
+        boss: false,
+        noCombat: true,
+        deadEnd: true,
+        gridWidth: 30,
+        gridHeight: 20,
+        seed: 99,
+        lootNonce: 2,
+      );
+      final rules = HouseRules.defaults().copyWith(goldPerCrPerRoom: 40);
+      expect(ShareCode.encode(p, rules), _pinVaried);
+      expect(ShareCode.encode(p.copyWith(floors: 1), rules), _pinVaried);
+      final back = ShareCode.parse(_pinVaried)! as ShareCodeContent;
+      expect(back.params, p);
+      expect(back.rules, rules);
+      expect(back.floors, isNull);
+    });
+
+    test('one floor leaves floors out of the params JSON', () {
+      expect(const DungeonParams().toJson().containsKey('floors'), isFalse);
+      expect(const DungeonParams(floors: 3).toJson()['floors'], 3);
+    });
+  });
+
+  group('DELVE2 (several floors)', () {
+    final rules = HouseRules.defaults();
+    final validRules = rules.toJson();
+
+    Map<String, Object?> decode(String code, int prefixLength) {
+      final body = code.substring(prefixLength);
+      final padded = body.padRight((body.length + 3) ~/ 4 * 4, '=');
+      return (jsonDecode(utf8.decode(base64Url.decode(padded))) as Map)
+          .cast<String, Object?>();
+    }
+
+    String code2(Object? json) =>
+        ShareCode.prefix2 +
+        base64Url.encode(utf8.encode(jsonEncode(json))).replaceAll('=', '');
+
+    for (var floors = 2; floors <= DungeonParams.maxFloors; floors++) {
+      test('$floors floors round-trip and rebuild the same dungeon', () {
+        final p = DungeonParams(floors: floors, seed: 1234 + floors);
+        final code = ShareCode.encode(p, _editedRules());
+        expect(code, startsWith(ShareCode.prefix2));
+        final json = decode(code, ShareCode.prefix2.length);
+        expect(json.keys, ['v', 'params', 'rules']);
+        expect(json['v'], ShareCode.version2);
+        expect((json['params']! as Map)['floors'], floors);
+        final back = ShareCode.parse(code)! as ShareCodeContent;
+        expect(back.params, p);
+        expect(back.rules, _editedRules());
+        expect(back.floors, isNull);
+        final a = DungeonGenerator(rules: _editedRules()).generate(p);
+        final b = DungeonGenerator(rules: back.rules).generate(back.params);
+        expect(b.summary, a.summary);
+        expect(_lootKey(b.loot), _lootKey(a.loot));
+      });
+    }
+
+    test('a lowercase DELVE2 prefix reads', () {
+      final code = ShareCode.encode(const DungeonParams(floors: 2), rules);
+      expect(ShareCode.parse('delve2.${code.substring(7)}'),
+          isA<ShareCodeContent>());
+    });
+
+    final p3 = const DungeonParams(floors: 3).toJson();
+    final p1 = const DungeonParams().toJson();
+    final cases = <String, String>{
+      'DELVE1 with a floors key': _codeFor({
+        'v': 1,
+        'params': {...p1, 'floors': 1},
+        'rules': validRules
+      }),
+      'DELVE1 with floors 3':
+          _codeFor({'v': 1, 'params': p3, 'rules': validRules}),
+      'DELVE2 prefix, v:1 body':
+          code2({'v': 1, 'params': p3, 'rules': validRules}),
+      'DELVE1 prefix, v:2 body':
+          _codeFor({'v': 2, 'params': p3, 'rules': validRules}),
+      'DELVE2 floors 0': code2({
+        'v': 2,
+        'params': {...p3, 'floors': 0},
+        'rules': validRules
+      }),
+      'DELVE2 floors 6': code2({
+        'v': 2,
+        'params': {...p3, 'floors': 6},
+        'rules': validRules
+      }),
+      'DELVE2 floors 2.5': code2({
+        'v': 2,
+        'params': {...p3, 'floors': 2.5},
+        'rules': validRules
+      }),
+      'DELVE2 floors missing':
+          code2({'v': 2, 'params': p1, 'rules': validRules}),
+      'DELVE2 with a map':
+          code2({'v': 2, 'params': p3, 'rules': validRules, 'map': <Object>[]}),
+      'DELVE2 with a bad seed': code2({
+        'v': 2,
+        'params': {...p3, 'seed': -1},
+        'rules': validRules
+      }),
+    };
+    for (final e in cases.entries) {
+      test('${e.key} is null', () {
+        expect(() => ShareCode.parse(e.value), returnsNormally);
+        expect(ShareCode.parse(e.value), isNull, reason: e.value);
+      });
+    }
+
+    test('a DELVE2 code with one floor reads, and re-encodes as DELVE1', () {
+      final code = code2({
+        'v': 2,
+        'params': {...p1, 'floors': 1},
+        'rules': validRules
+      });
+      final back = ShareCode.parse(code)! as ShareCodeContent;
+      expect(back.params, const DungeonParams());
+      expect(ShareCode.encode(back.params, back.rules), _pinDefaults);
+    });
+  });
+
   group('round trip', () {
     test('defaults', () {
       const params = DungeonParams();

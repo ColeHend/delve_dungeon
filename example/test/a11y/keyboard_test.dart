@@ -142,7 +142,7 @@ void main() {
             lessThan(_index(order, 'Reroll items')));
 
         // Rooms tab with a room open: its card and every row.
-        session.selectRoom(d.layout.endingRoom.number, openRoomsTab: true);
+        session.selectRoom(d.layout.endingRoom!.number, openRoomsTab: true);
         await tester.pumpAndSettle();
         await checkAll('Rooms tab');
         handle.dispose();

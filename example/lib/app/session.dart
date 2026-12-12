@@ -134,8 +134,9 @@ class DungeonSession extends ChangeNotifier {
   /// Purpose label overrides by room number (read-only view).
   Map<int, String> get purposeOverrides => Map.unmodifiable(_purposeOverrides);
 
-  /// Number of the last room (the ending).
-  int get endingRoomNumber => dungeon.layout.endingRoom.number;
+  /// Number of the dungeon's final room (the ending room on the deepest
+  /// floor; see [Dungeon.finalRoom]), or null if it has no rooms.
+  int? get endingRoomNumber => dungeon.finalRoom?.number;
 
   /// Whether [undo] has anything to restore.
   bool get canUndo => _cursor > 0;
@@ -257,7 +258,7 @@ class DungeonSession extends ChangeNotifier {
     _moveTo(_cursor + 1);
   }
 
-  bool _hasRoom(int n) => dungeon.layout.rooms.any((room) => room.number == n);
+  bool _hasRoom(int n) => dungeon.roomByNumber(n) != null;
 
   // Rules can change between steps (setRules is not history), so a step's
   // notes may name rooms the rebuilt map no longer has.

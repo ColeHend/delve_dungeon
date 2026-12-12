@@ -12,8 +12,10 @@ import 'dungeon_map.dart';
 ///
 /// Paints [DungeonMapPainter] with no coordinates, no drop shadow and no
 /// selection unless [selectedRoom] is given. [loot] pins items in the DM
-/// [view]; [showBossMarker] draws the skull on the ending room (DM view,
-/// cells of 14 px or more), so pass `DungeonParams.showsBossMarker`.
+/// [view]; [showBossMarker] draws the skull in the boss's room (DM view,
+/// cells of 14 px or more), so pass `DungeonParams.showsBossMarker`, and
+/// [bossRoomNumber] says which room that is (see
+/// [DungeonMap.bossRoomNumber]; pass `Dungeon.finalRoom`'s number).
 /// [roomLabel] is accepted for symmetry with [DungeonMap]; a PNG carries no
 /// semantics, so it does not change the pixels.
 ///
@@ -33,6 +35,7 @@ Future<Uint8List> renderDungeonMapPng({
   required MapView view,
   LootResult? loot,
   bool showBossMarker = true,
+  int? bossRoomNumber,
   int? selectedRoom,
   double cellSize = 24,
   double pixelRatio = 2,
@@ -61,6 +64,7 @@ Future<Uint8List> renderDungeonMapPng({
     selectedRoom: selectedRoom,
     loot: loot?.items ?? const [],
     showBossMarker: showBossMarker,
+    bossRoomNumber: bossRoomNumber,
     roomLabel: roomLabel,
   ).paint(canvas, size);
   final picture = recorder.endRecording();

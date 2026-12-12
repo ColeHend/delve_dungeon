@@ -206,7 +206,7 @@ void main() {
         _scale(tester, scale);
         final session = await pumpDelve(tester, size: size);
         await _check(tester, 'map', clips: clips);
-        for (final n in [1, session.dungeon.layout.endingRoom.number]) {
+        for (final n in [1, session.dungeon.layout.endingRoom!.number]) {
           session.selectRoom(n);
           await tester.pumpAndSettle();
           await _check(tester, 'room $n', clips: clips);
@@ -262,7 +262,7 @@ void main() {
         final session = await pumpDelve(tester, size: size);
         expect(find.byType(EditorScreen), findsOneWidget);
         await _check(tester, 'editor, Loot tab', clips: clips);
-        session.selectRoom(session.dungeon.layout.endingRoom.number,
+        session.selectRoom(session.dungeon.layout.endingRoom!.number,
             openRoomsTab: true);
         await tester.pumpAndSettle();
         await _check(tester, 'editor, Rooms tab', clips: clips);

@@ -15,13 +15,18 @@ sealed class ParsedShare {
 /// dungeon (map, name and loot).
 final class ShareCodeContent extends ParsedShare {
   /// Creates the decoded content of a share code.
-  const ShareCodeContent({required this.params, required this.rules});
+  const ShareCodeContent(
+      {required this.params, required this.rules, this.floors});
 
   /// The generator settings, seed and loot nonce included.
   final DungeonParams params;
 
   /// The house rules the sender's dungeon was built with.
   final HouseRules rules;
+
+  /// The sender's hand-edited map, one layout per floor, or null when the
+  /// map is generated from [params] (always null for now).
+  final List<DungeonLayout>? floors;
 }
 
 /// A seed on its own ("77FB·FDAE", "77fbfdae" or decimal "2013003182").
@@ -39,12 +44,26 @@ final class BareSeed extends ParsedShare {
 ///
 /// Format: `DELVE1.` followed by the base64url (no `=` padding) of the UTF-8
 /// JSON `{"v":1,"params":<DungeonParams.toJson>,"rules":<HouseRules.toJson>}`.
+/// A one-floor dungeon always writes this, byte for byte as before floors
+/// existed; its params never hold a `floors` key.
+///
+/// A dungeon with several floors writes `DELVE2.` and the same base64url
+/// JSON with `"v":2` and `floors` (1..[DungeonParams.maxFloors]) in its
+/// params. The two prefixes never cross: a `DELVE1.` code must hold `v` 1
+/// and a `DELVE2.` code `v` 2.
 abstract final class ShareCode {
   /// Marks text as a version 1 share code. Matched case-insensitively.
   static const prefix = 'DELVE1.';
 
-  /// The JSON format version inside the code.
+  /// The JSON format version inside a [prefix] code.
   static const version = 1;
+
+  /// Marks text as a version 2 share code (several floors). Matched
+  /// case-insensitively.
+  static const prefix2 = 'DELVE2.';
+
+  /// The JSON format version inside a [prefix2] code.
+  static const version2 = 2;
 
   /// Highest room count a share code may ask for. The generator panel stops
   /// far below this; anything higher is not a code this app wrote.
@@ -53,15 +72,19 @@ abstract final class ShareCode {
   /// Highest challenge rating the generator offers.
   static const maxCr = 30;
 
-  /// Encodes [params] and [rules] as a share code.
+  /// Encodes [params] and [rules] as a share code: [prefix] for one floor,
+  /// [prefix2] for several.
   static String encode(DungeonParams params, HouseRules rules) {
+    final v1 = params.floors == 1;
     final json = jsonEncode({
-      'v': version,
+      'v': v1 ? version : version2,
+      // toJson writes floors only when there are several, which is exactly
+      // when this is a version 2 code.
       'params': params.toJson(),
       'rules': rules.toJson(),
     });
     final body = base64Url.encode(utf8.encode(json)).replaceAll('=', '');
-    return '$prefix$body';
+    return '${v1 ? prefix : prefix2}$body';
   }
 
   /// Reads pasted [text]: a share code, a bare seed, or neither (null).
@@ -77,7 +100,10 @@ abstract final class ShareCode {
   /// seed, so "hello" is null even though [parseSeed] would read its `e`.
   ///
   /// Never throws. Returns null for a malformed code: bad base64, text that
-  /// is not JSON, a version other than 1, missing `params` or `rules`, or
+  /// is not JSON, a version other than the prefix's (1 for [prefix], 2 for
+  /// [prefix2]), a `floors` key in a version 1 code, a version 2 code
+  /// without `floors` in 1..[DungeonParams.maxFloors] or with a `map`
+  /// (not read yet), missing `params` or `rules`, or
   /// params that are wrong or out of range: an unknown size or danger, a
   /// field of the wrong type, CR outside 1..[maxCr], rooms outside
   /// 1..[maxRooms], a grid side outside [DungeonParams.minGrid]..
@@ -94,7 +120,11 @@ abstract final class ShareCode {
       final trimmed = text.trim();
       if (trimmed.length >= prefix.length &&
           trimmed.substring(0, prefix.length).toUpperCase() == prefix) {
-        return _parseCode(trimmed.substring(prefix.length));
+        return _parseCode(trimmed.substring(prefix.length), version);
+      }
+      if (trimmed.length >= prefix2.length &&
+          trimmed.substring(0, prefix2.length).toUpperCase() == prefix2) {
+        return _parseCode(trimmed.substring(prefix2.length), version2);
       }
       return _parseBareSeed(trimmed);
     } catch (_) {
@@ -122,7 +152,7 @@ abstract final class ShareCode {
     return seed == null ? null : BareSeed(seed);
   }
 
-  static ShareCodeContent? _parseCode(String body) {
+  static ShareCodeContent? _parseCode(String body, int expectedVersion) {
     var b64 = body
         .replaceAll(RegExp(r'\s'), '')
         .replaceAll('+', '-')
@@ -131,11 +161,24 @@ abstract final class ShareCode {
     if (b64.isEmpty || b64.length % 4 == 1) return null;
     b64 = b64.padRight(b64.length + (4 - b64.length % 4) % 4, '=');
     final decoded = jsonDecode(utf8.decode(base64Url.decode(b64)));
-    if (decoded is! Map || decoded['v'] != version) return null;
+    if (decoded is! Map || decoded['v'] != expectedVersion) return null;
+    // Maps arrive with hand editing; until then a code carrying one is not
+    // one this app wrote.
+    if (decoded.containsKey('map')) return null;
     final paramsJson = decoded['params'];
     final rulesJson = decoded['rules'];
     if (paramsJson is! Map || rulesJson is! Map) return null;
-    final params = _readParams(paramsJson.cast<String, Object?>());
+    final int floors;
+    if (expectedVersion == version) {
+      // Version 1 never writes floors.
+      if (paramsJson.containsKey('floors')) return null;
+      floors = 1;
+    } else {
+      final f = paramsJson['floors'];
+      if (f is! int || f < 1 || f > DungeonParams.maxFloors) return null;
+      floors = f;
+    }
+    final params = _readParams(paramsJson.cast<String, Object?>(), floors);
     if (params == null) return null;
     final rules = HouseRules.fromJson(rulesJson.cast<String, Object?>());
     // Rules this app could not have written (runaway item counts, ranges
@@ -144,7 +187,7 @@ abstract final class ShareCode {
     return ShareCodeContent(params: params, rules: rules);
   }
 
-  static DungeonParams? _readParams(Map<String, Object?> json) {
+  static DungeonParams? _readParams(Map<String, Object?> json, int floors) {
     int? readInt(String key, int min, int max) {
       final v = json[key];
       return v is int && v >= min && v <= max ? v : null;
@@ -196,6 +239,7 @@ abstract final class ShareCode {
       gridHeight: height,
       seed: seed,
       lootNonce: nonce,
+      floors: floors,
     );
   }
 }

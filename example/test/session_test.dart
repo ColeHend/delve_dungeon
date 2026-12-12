@@ -202,6 +202,35 @@ void main() {
     expect(s.endingRoomNumber, s.dungeon.layout.rooms.length);
   });
 
+  group('several floors', () {
+    late DungeonSession deep;
+    setUp(() => deep =
+        DungeonSession(params: const DungeonParams(floors: 3), started: true));
+
+    test('endingRoomNumber is the last floor\'s ending room', () {
+      final last = deep.dungeon.floors.last;
+      expect(deep.endingRoomNumber, last.endingRoom!.number);
+      expect(deep.endingRoomNumber, deep.dungeon.totalRooms);
+      expect(deep.dungeon.layout.roomByNumberOrNull(deep.endingRoomNumber!),
+          isNull);
+    });
+
+    test('notes on deeper floors survive pruning', () {
+      final second = deep.dungeon.floors[1].rooms.first.number;
+      final third = deep.dungeon.floors[2].rooms.last.number;
+      expect(second, greaterThan(deep.dungeon.layout.placedRooms));
+      deep.setNote(second, 'Floor 2 shrine');
+      deep.setPurpose(third, 'Vault');
+      deep.setNote(999, 'No such room');
+      deep.selectRoom(third);
+      // Switching rules rebuilds the map and drops notes on missing rooms.
+      deep.setRules(HouseRules.defaults());
+      expect(deep.notes, {second: 'Floor 2 shrine'});
+      expect(deep.purposeOverrides, {third: 'Vault'});
+      expect(deep.selectedRoom, third);
+    });
+  });
+
   testWidgets('DungeonScope.of rebuilds dependents', (tester) async {
     var builds = 0;
     var reads = 0;

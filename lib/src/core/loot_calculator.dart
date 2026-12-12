@@ -97,9 +97,16 @@ class LootCalculator {
 
   final HouseRules rules;
 
-  /// [roomCount] is the number of rooms actually placed on the map, which can
-  /// be lower than the number asked for on a crowded grid. [lootNonce] bumps
-  /// the item roll without touching the map ("Reroll items").
+  /// [roomCount] is the number of rooms actually placed on the map (every
+  /// floor), which can be lower than the number asked for on a crowded grid.
+  /// [lootNonce] bumps the item roll without touching the map ("Reroll
+  /// items").
+  ///
+  /// [floors] rolls the size's item count once per floor. [placeIn] lists
+  /// the room numbers the non-top items cycle through (default rooms
+  /// 2..[roomCount] - 1) and [topRoom] is the top prize's room (default
+  /// [roomCount]). With the defaults the result is exactly what a
+  /// one-floor dungeon always got. With no rooms at all nothing is placed.
   LootResult calculate({
     required int cr,
     required DungeonSize size,
@@ -109,6 +116,9 @@ class LootCalculator {
     required bool deadEnd,
     required int seed,
     int lootNonce = 0,
+    int floors = 1,
+    List<int>? placeIn,
+    int? topRoom,
   }) {
     final band = rules.band(size);
     final n = roomCount;
@@ -129,7 +139,12 @@ class LootCalculator {
         cap != null && cap.index < scoreRarity.index ? cap : scoreRarity;
 
     final r = Mulberry32(((seed ^ 0xA5A5) & 0xFFFFFFFF) + lootNonce * 7919);
-    final count = r.nextInt(band.minItems, band.maxItems);
+    var count = r.nextInt(band.minItems, band.maxItems);
+    // One more roll per extra floor, straight after the first, so a
+    // one-floor dungeon makes exactly the draws it always made.
+    for (var f = 1; f < floors; f++) {
+      count += r.nextInt(band.minItems, band.maxItems);
+    }
     final tops = math.min(rules.topPrizes, count);
     final afterTop = count - tops;
     var runners = afterTop >= 2
@@ -154,13 +169,17 @@ class LootCalculator {
     };
 
     // Runner-ups and the rest go in rooms 2..n-1 (not the entrance, not the
-    // ending room), cycling through them in a shuffled order.
-    final candidates = <int>[for (var q = 2; q < n; q++) q];
-    if (candidates.isEmpty) candidates.add(math.max(1, n));
+    // ending room), or [placeIn], cycling through them in a shuffled order.
+    final topAt = topRoom ?? n;
+    final candidates = placeIn != null
+        ? List<int>.of(placeIn)
+        : <int>[for (var q = 2; q < n; q++) q];
+    if (candidates.isEmpty && n > 0) candidates.add(topRoom ?? math.max(1, n));
     final roomCycle = r.shuffle(List<int>.of(candidates));
 
     final all = <LootItem>[];
-    for (var i = 0; i < rarities.length; i++) {
+    // No rooms, nowhere to put anything.
+    for (var i = 0; n > 0 && roomCycle.isNotEmpty && i < rarities.length; i++) {
       final rarity = rarities[i];
       final bag = bags[rarity]!;
       final used = usedFromBag[rarity]!;
@@ -171,7 +190,8 @@ class LootCalculator {
       all.add(LootItem(
         name: name,
         rarity: rarity,
-        roomNumber: isTop ? n : roomCycle[(i - tops) % roomCycle.length],
+        roomNumber:
+            isTop ? topAt : roomCycle[(i - tops) % roomCycle.length],
         isTopPrize: isTop,
       ));
     }

@@ -177,6 +177,7 @@ class _Well extends StatelessWidget {
       selectedRoom: session.selectedRoom,
       loot: d.loot.items,
       showBossMarker: d.params.showsBossMarker,
+      bossRoomNumber: d.finalRoom?.number,
       showCoordinates: true,
       elevated: true,
       roomLabel: d.roomLabel,

@@ -240,6 +240,20 @@ void main() {
     expect(_fieldText(tester, GeneratorPanel.gridHeightKey), '44');
   });
 
+  testWidgets('crowded callout counts every floor', (tester) async {
+    final session = await _pump(tester);
+    // Default seed: floors 0 and 1 fit 10 rooms on 20×20, floor 2 fits 8.
+    session.apply(session.params
+        .copyWith(floors: 3, rooms: 10, gridWidth: 20, gridHeight: 20));
+    await tester.pumpAndSettle();
+    final d = session.dungeon;
+    expect(d.layout.crowded, isFalse);
+    expect(d.crowded, isTrue);
+    expect(find.byKey(GeneratorPanel.crowdedCalloutKey), findsOneWidget);
+    expect(find.text('Only ${d.totalRooms} of 30 rooms fit on this grid.'),
+        findsOneWidget);
+  });
+
   testWidgets('crowded callout and Use N×N', (tester) async {
     final session = await _pump(tester);
     session.apply(session.params.copyWith(

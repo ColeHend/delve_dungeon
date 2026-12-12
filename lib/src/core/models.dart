@@ -52,6 +52,10 @@ enum Rarity {
 
 /// What a room is for. The ending room's display label depends on the
 /// dungeon's modifiers; see `Dungeon.roomLabel`.
+///
+/// [entrance], [end], [descent] and [landing] are structural: the generator
+/// assigns them by position, never from the danger's pool. New kinds go at
+/// the end so existing indices never shift.
 enum RoomKind {
   entrance('Entrance'),
   end('Ending room'),
@@ -60,11 +64,24 @@ enum RoomKind {
   trap('Trap room'),
   puzzle('Puzzle'),
   treasure('Treasure cache'),
-  empty('Empty / rest');
+  empty('Empty / rest'),
+
+  /// The deepest room on a floor that has a floor below. It holds the
+  /// stairs down ([DungeonLayout.stairsDown]).
+  descent('Stairs down'),
+
+  /// The arrival room on the second floor and below. It holds the stairs
+  /// up ([DungeonLayout.stairs]), under the stairs down of the floor above.
+  landing('Landing');
 
   const RoomKind(this.label);
 
   final String label;
+
+  /// True for the kinds placed by position rather than rolled: [entrance],
+  /// [end], [descent] and [landing].
+  bool get isStructural =>
+      this == entrance || this == end || this == descent || this == landing;
 }
 
 /// How a corridor meets a room. Secret doors draw as wall in both views; the
@@ -89,8 +106,9 @@ class GridPoint {
   String toString() => 'GridPoint($x, $y)';
 }
 
-/// A rectangular room. Room 1 is the entrance; the highest number is the
-/// ending room, the one deepest from the entrance.
+/// A rectangular room. On the top floor the entrance has the lowest number
+/// and the deepest room the highest; deeper floors carry on the numbering
+/// from the floor above, starting at their landing.
 class Room {
   const Room({
     required this.index,
@@ -105,7 +123,8 @@ class Room {
   /// Position in [DungeonLayout.rooms] and the value stored in its grid cells.
   final int index;
 
-  /// The number shown on the map: 1 is the entrance.
+  /// The number shown on the map, unique across the dungeon's floors. 1 is
+  /// the entrance.
   final int number;
   final int x;
   final int y;
@@ -207,7 +226,7 @@ class WallSegment {
   String toString() => '${horizontal ? 'h' : 'v'}$at:$from-$to';
 }
 
-/// The generated map: rooms, corridors, doors, traps and stairs.
+/// One floor of a dungeon: rooms, corridors, doors, traps and stairs.
 class DungeonLayout {
   DungeonLayout({
     required this.width,
@@ -218,6 +237,7 @@ class DungeonLayout {
     required this.stairs,
     required this.traps,
     required this.requestedRooms,
+    this.stairsDown,
   }) : _grid = grid;
 
   /// Grid value for solid rock.
@@ -236,8 +256,13 @@ class DungeonLayout {
   /// Openings keyed by [Opening.key].
   final Map<String, Opening> openings;
 
-  /// The entrance stairs, in the entrance room.
-  final GridPoint stairs;
+  /// The way in: the entrance stairs on the top floor, the stairs up (in
+  /// the landing) on deeper floors. Null only for a floor with no rooms.
+  final GridPoint? stairs;
+
+  /// The stairs down to the next floor, in the [descentRoom] (or the only
+  /// room of a one-room floor). Null on the deepest floor.
+  final GridPoint? stairsDown;
   final List<GridPoint> traps;
 
   /// How many rooms were asked for. Fewer may fit on a small grid.
@@ -269,10 +294,33 @@ class DungeonLayout {
     return null;
   }
 
-  Room get entrance => roomByNumber(1);
+  /// The way in to this floor: the first room of kind [RoomKind.entrance]
+  /// or [RoomKind.landing], or null if there is none.
+  Room? get entrance {
+    for (final r in rooms) {
+      if (r.kind == RoomKind.entrance || r.kind == RoomKind.landing) return r;
+    }
+    return null;
+  }
 
-  /// The deepest room from the entrance, numbered last.
-  Room get endingRoom => roomByNumber(rooms.length);
+  /// The dungeon's ending room if it is on this floor: the first room of
+  /// kind [RoomKind.end]. Null on a floor with a floor below (its deepest
+  /// room is the [descentRoom]) and on a one-room floor.
+  Room? get endingRoom {
+    for (final r in rooms) {
+      if (r.kind == RoomKind.end) return r;
+    }
+    return null;
+  }
+
+  /// The room holding the stairs down: the first room of kind
+  /// [RoomKind.descent], or null.
+  Room? get descentRoom {
+    for (final r in rooms) {
+      if (r.kind == RoomKind.descent) return r;
+    }
+    return null;
+  }
 
   /// Openings on [room]'s walls: those with a cell of the room on either
   /// side of the grid line.

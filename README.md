@@ -242,6 +242,11 @@ dungeon = generator.rerollLoot(dungeon);
 // Brand new dungeon:
 dungeon = generator.generate(
     dungeon.params.copyWith(seed: DungeonGenerator.randomSeed(), lootNonce: 0));
+// Several floors (1..5); rooms and size are per floor, numbers run on:
+dungeon = generator.generate(dungeon.params.copyWith(floors: 3));
+dungeon.floors;             // three DungeonLayouts, stairs lined up
+dungeon.finalRoom;          // the ending room on the deepest floor
+dungeon.roomByNumber(12);   // (floor: 1, room: Room(12, ...))
 ```
 
 Draw it:
@@ -254,6 +259,7 @@ DungeonMap(
   view: MapView.dm,                   // players hides traps, loot, secret doors
   loot: dungeon.loot.items,
   showBossMarker: dungeon.params.showsBossMarker,
+  bossRoomNumber: dungeon.finalRoom?.number, // skull only on its floor
   showCoordinates: true,              // A–Y across, 1–25 down
   selectedRoom: selected,
   onRoomTap: (room) => setState(() => selected = room.number),
@@ -264,8 +270,8 @@ Wrap it in an `InteractiveViewer` for pinch zoom on phones, or use the kit's
 `PhoneMapViewport` (phone) and `MapWell` (desktop) from the design.
 
 Share a dungeon as text: `ShareCode.encode(params, rules)` gives a
-`DELVE1.…` code and `ShareCode.parse(text)` reads it back (or a bare seed),
-never throwing on bad input.
+`DELVE1.…` code (`DELVE2.…` for several floors) and `ShareCode.parse(text)`
+reads it back (or a bare seed), never throwing on bad input.
 
 ## Same seed, same dungeon as the design
 

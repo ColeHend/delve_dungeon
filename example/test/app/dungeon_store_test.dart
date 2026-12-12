@@ -74,6 +74,29 @@ class _GatedStore extends MemoryPrefsStore {
 }
 
 void main() {
+  test('an entry with 3 floors round-trips through a DELVE2 code', () async {
+    final prefs = MemoryPrefsStore();
+    final store = SavedDungeonStore(prefs);
+    await store.load();
+    final deep = SavedDungeon(
+      id: 'deep',
+      created: DateTime(2026, 12, 1),
+      updated: DateTime(2026, 12, 12),
+      params: const DungeonParams(floors: 3, seed: 4242),
+      rules: HouseRules.defaults().copyWith(goldPerCrPerRoom: 40),
+      notes: const {1: 'Way in', 14: 'Floor 2 shrine', 20: 'Lair'},
+      purposes: const {12: 'Vault'},
+    );
+    expect(deep.code, startsWith(ShareCode.prefix2));
+    await store.save(deep);
+    final back = await SavedDungeonStore(prefs).load();
+    expect(back, [deep]);
+    expect(back.single.params.floors, 3);
+    expect(back.single.notes, deep.notes);
+    expect(back.single.purposes, deep.purposes);
+    expect(SavedDungeon.fromJson(jsonDecode(deep.encode())), deep);
+  });
+
   test('CRUD and ordering over MemoryPrefsStore', () async {
     final prefs = MemoryPrefsStore();
     final store = SavedDungeonStore(prefs);
