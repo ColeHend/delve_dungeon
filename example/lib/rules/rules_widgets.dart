@@ -785,17 +785,20 @@ class RulesBrassButton extends StatelessWidget {
       );
 }
 
-/// A brass-tinted notice with actions (no artboard; the kit's callout in
-/// brass): padding 10 x 12, r10, brass at 7 % fill and 40 % border, 13/1.4
-/// #E8ECF3 text, then 30 px r8 action buttons (gap 8).
+/// A brass-tinted notice (the kit's callout in brass; drawn without
+/// actions in Landing-Details.dc.html, "House rules notice"): padding
+/// 10 x 12, r10, brass at 7 % fill and 40 % border, 13/1.4 #E8ECF3 text,
+/// then 30 px r8 action buttons (gap 8) when there are any.
 class RulesNotice extends StatelessWidget {
-  /// A notice reading [message] with [actions] (label, callback).
-  const RulesNotice({super.key, required this.message, required this.actions});
+  /// A notice reading [message] with [actions] (label, callback; none for
+  /// a notice that only informs).
+  const RulesNotice(
+      {super.key, required this.message, this.actions = const []});
 
   /// What it says.
   final String message;
 
-  /// Buttons under the text.
+  /// Buttons under the text; empty for none.
   final List<(String, VoidCallback)> actions;
 
   @override
@@ -811,39 +814,41 @@ class RulesNotice extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(message, style: rulesInter(13, height: 1.4)),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final (label, onTap) in actions)
-                  DelveTapTarget(
-                    onTap: onTap,
-                    hoverOverlay: false,
-                    focusRadius: DelveRadii.small,
-                    builder: (context, state) => Container(
-                      constraints: const BoxConstraints(minHeight: 30),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: state.hovered || state.pressed
-                            ? DelveColors.primaryTint
-                            : null,
-                        borderRadius: BorderRadius.circular(DelveRadii.small),
-                        border: Border.all(color: DelveColors.primaryBorder),
-                      ),
-                      child: Center(
-                        widthFactor: 1,
-                        heightFactor: 1,
-                        child: Text(label,
-                            style: rulesInter(12,
-                                weight: FontWeight.w600,
-                                color: DelveColors.primary)),
+            if (actions.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final (label, onTap) in actions)
+                    DelveTapTarget(
+                      onTap: onTap,
+                      hoverOverlay: false,
+                      focusRadius: DelveRadii.small,
+                      builder: (context, state) => Container(
+                        constraints: const BoxConstraints(minHeight: 30),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: state.hovered || state.pressed
+                              ? DelveColors.primaryTint
+                              : null,
+                          borderRadius: BorderRadius.circular(DelveRadii.small),
+                          border: Border.all(color: DelveColors.primaryBorder),
+                        ),
+                        child: Center(
+                          widthFactor: 1,
+                          heightFactor: 1,
+                          child: Text(label,
+                              style: rulesInter(12,
+                                  weight: FontWeight.w600,
+                                  color: DelveColors.primary)),
+                        ),
                       ),
                     ),
-                  ),
-              ],
-            ),
+                ],
+              ),
+            ],
           ],
         ),
       );

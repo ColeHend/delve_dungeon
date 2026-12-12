@@ -83,7 +83,9 @@ class MapPane extends StatelessWidget {
 }
 
 /// Name, meta and the view and zoom controls (Main.dc.html lines 116-131):
-/// a wrapping row, items aligned to the bottom, space between, gap 12.
+/// a wrapping row, items aligned to the bottom, space between, gap 12. The
+/// name is [DungeonSession.displayName]: a saved entry's title, else the
+/// generated name.
 class _TitleRow extends StatelessWidget {
   const _TitleRow({required this.session});
 
@@ -109,7 +111,7 @@ class _TitleRow extends StatelessWidget {
               header: true,
               liveRegion: true,
               child: Text(
-                d.name,
+                session.displayName,
                 key: const ValueKey('dungeon-name'),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,

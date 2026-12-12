@@ -10,6 +10,7 @@ import '../app/saved_dungeon.dart';
 import '../app/session.dart';
 import '../app/share_actions.dart';
 import '../app/shell.dart';
+import '../app/undo_snack_bar.dart';
 import '../desktop/editor_screen.dart';
 import '../desktop/top_bar.dart';
 import '../rules/house_rules_screen.dart';
@@ -45,7 +46,9 @@ import 'dungeon_card.dart';
 /// through the library, then push a root-navigator route named
 /// [dungeonRouteName] holding a [DelveShell] whose ways back (the phone
 /// form's Close, the More menu's "All dungeons", the desktop Dungeons tab)
-/// pop every route above this screen. While the route is up this screen
+/// pop every route above this screen. The route also shows "DM notes
+/// cleared · Undo" when a new map in place drops notes
+/// ([UndoNotesSnackBar]). While the route is up this screen
 /// ignores its own taps, so a double tap cannot push it twice.
 ///
 /// When the route is popped (the push completes as the pop starts), the
@@ -63,8 +66,9 @@ import 'dungeon_card.dart';
 ///   map (phone) or in the editor.
 /// * Open share code: [openSharedFromClipboard], as a new entry.
 /// * House rules: the rules page over this screen, from a session reset to
-///   the saved rules. "Generate with these rules" saves the new dungeon as
-///   an entry and opens it.
+///   the saved rules. "Generate with these rules" saves the rules, makes
+///   the new dungeon a new entry ([DungeonLibrary.openShared]) and closes
+///   the page; this screen then pushes the route to show it.
 ///
 /// Reads the library from [DungeonLibraryScope], the session from
 /// [DungeonScope] and the saved rules and map style from [DelvePrefsScope]
@@ -178,9 +182,10 @@ class _LandingScreenState extends State<LandingScreen> {
     if (_dungeonOpen) return;
     _library.prepareSession(_session,
         params: _lastSettings, rules: _rules, palette: _palette);
+    // "Generate with these rules" has already made the new entry
+    // (DungeonLibrary.openShared, one history step, autosaving): show it.
     openHouseRules(context, onGenerated: () {
       if (!mounted || _dungeonOpen) return;
-      _library.adoptSession(_session);
       _pushDungeon();
     });
   }
@@ -222,9 +227,11 @@ class _LandingScreenState extends State<LandingScreen> {
         // flow's NavigatorPopHandler would take it to the form.
         void exit() => Navigator.of(context, rootNavigator: true)
             .popUntil((route) => route.isFirst);
-        return DelveShell(
-          desktop: (_) => EditorScreen(onDungeons: exit),
-          onExit: exit,
+        return UndoNotesSnackBar(
+          child: DelveShell(
+            desktop: (_) => EditorScreen(onDungeons: exit),
+            onExit: exit,
+          ),
         );
       },
     );

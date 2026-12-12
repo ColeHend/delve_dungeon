@@ -49,7 +49,9 @@ class RedoParamsIntent extends Intent {
 ///
 /// The top bar's Export menu copies or pastes a share code and saves the
 /// map as a PNG (app/share_actions.dart); its House rules tab opens the
-/// House rules page ([openHouseRules]).
+/// House rules page ([openHouseRules]). Paste goes through
+/// [pasteShareCodeInDungeon]: with a library, a pasted dungeon opens as a
+/// new saved entry in this editor; without one it replaces the dungeon.
 ///
 /// With [onDungeons] (the landing's dungeon route), the top bar's selected
 /// Dungeons tab leads back to all dungeons.
@@ -150,7 +152,7 @@ class _EditorScreenState extends State<EditorScreen> {
                         onCopyShareCode: () => copyShareCode(context, session),
                         onSaveMapPng: () => saveMapPng(context, session),
                         onPasteShareCode: () =>
-                            pasteShareCode(context, session),
+                            pasteShareCodeInDungeon(context, session),
                       ),
                     ),
                   ),

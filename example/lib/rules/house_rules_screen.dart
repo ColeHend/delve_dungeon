@@ -2,6 +2,7 @@ import 'package:delve_dungeon/delve_dungeon.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../app/library.dart';
 import '../app/prefs.dart';
 import '../app/session.dart';
 import '../app/shell.dart';
@@ -18,6 +19,11 @@ const kRulesSaved = 'Rules saved';
 const kSharedRulesNotice =
     "These rules came from a share code and aren't saved.";
 
+/// The notice shown, with a [DungeonLibrary], inside a saved dungeon built
+/// with rules other than the saved ones (Landing-Details.dc.html).
+const kKeptRulesNotice = 'This dungeon keeps the rules it was made with. '
+    'Changes here apply to new dungeons.';
+
 /// Title of the dialog shown when leaving with unsaved edits.
 const kDiscardTitle = 'Discard your changes?';
 
@@ -27,7 +33,8 @@ const kDiscardBody = "Your edits to the house rules haven't been saved.";
 /// Opens the [HouseRulesScreen] on the root navigator, so it covers the
 /// whole app (desktop editor or phone flow) and follows the window across
 /// the phone / desktop breakpoint. [onGenerated] runs after "Generate with
-/// these rules" has closed the page.
+/// these rules" has closed the page (with a [DungeonLibrary], the new
+/// dungeon is then already the open entry).
 Future<void> openHouseRules(BuildContext context,
         {VoidCallback? onGenerated}) =>
     Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(
@@ -37,16 +44,35 @@ Future<void> openHouseRules(BuildContext context,
 
 /// The House rules page (Rules.dc.html, the 1440x1600 artboard).
 ///
-/// Edits a draft copy of the session's rules; nothing changes until Save
-/// rules, which validates the draft ([HouseRules.validate]), switches the
-/// session to it ([DungeonSession.setRules]: the same seed, rebuilt) and
-/// saves it to the [DelvePrefsScope]'s prefs. Reset to defaults only resets
-/// the draft. Save is disabled while the draft is invalid (the problems
-/// show in a danger callout under the header) or there is nothing to save.
+/// Edits a draft copy of the rules; nothing changes until Save rules,
+/// which validates the draft ([HouseRules.validate]) and saves it. Reset to
+/// defaults only resets the draft. Save is disabled while the draft is
+/// invalid (the problems show in a danger callout under the header) or
+/// there is nothing to save. "Generate with these rules" (the Check a
+/// dungeon panel) saves, then rolls a new dungeon from the checked setup.
+/// What the rules apply to depends on whether the app saves dungeons:
 ///
-/// When the session's rules differ from the saved ones (a pasted share
-/// code brought them), a notice offers "Save them" and "Use my saved
-/// rules".
+/// * without a [DungeonLibrary] (one dungeon, no landing screen): the
+///   draft starts from the session's rules. Save switches the session to
+///   the draft ([DungeonSession.setRules]: the same seed, rebuilt) and
+///   saves it to the [DelvePrefsScope]'s prefs. "Generate with these
+///   rules" regenerates the session in place. When the session's rules
+///   differ from the saved ones (a pasted share code brought them), a
+///   notice offers "Save them" and "Use my saved rules";
+/// * with a [DungeonLibrary] ([DungeonLibraryScope]): house rules apply to
+///   new dungeons only. The draft starts from the saved rules
+///   (`DelvePrefs.rules`) and Save writes the prefs only, never the
+///   session, so the open entry keeps the rules snapshot it was made with.
+///   The exception is a new dungeon still being set up (the phone New
+///   dungeon form, not started and not yet an entry): Save switches it to
+///   the draft too, as it will be the first dungeon made with them.
+///   Inside an entry whose rules differ from the saved ones, an
+///   informational notice says so ([kKeptRulesNotice]; none from the
+///   landing, where no entry is open). "Generate with these rules" opens
+///   the new dungeon as a new entry ([DungeonLibrary.openShared], in the
+///   saved map style), leaving the one that was open untouched; inside the
+///   dungeon route the route stays and shows it, and from the landing
+///   [onGenerated] pushes the route.
 ///
 /// Layout, from the artboard's inline styles:
 ///
@@ -86,6 +112,9 @@ class HouseRulesScreen extends StatefulWidget {
   /// Key of the share-code notice.
   static const sharedNoticeKey = ValueKey('rules-shared-notice');
 
+  /// Key of the notice that an entry keeps its own rules ([kKeptRulesNotice]).
+  static const keptRulesNoticeKey = ValueKey('rules-kept-notice');
+
   /// Key of the phone footer.
   static const footerKey = ValueKey('rules-footer');
 
@@ -95,30 +124,71 @@ class HouseRulesScreen extends StatefulWidget {
 
 class _HouseRulesScreenState extends State<HouseRulesScreen> {
   late DungeonSession _session = DungeonScope.read(context);
-  late HouseRules _draft = _session.rules;
 
-  /// The session's rules when the draft was last in step with them.
-  late HouseRules _base = _session.rules;
+  /// The app's saved dungeons, or null when it has none (see the class
+  /// doc). It never comes or goes while the page is up.
+  late final DungeonLibrary? _library = DungeonLibraryScope.read(context);
+
+  late HouseRules _draft =
+      _library != null ? (_prefs?.rules ?? _session.rules) : _session.rules;
+
+  /// The rules in use when the draft was last in step with them: the
+  /// session's (without a library) or the saved ones (with one).
+  late HouseRules _base = _draft;
 
   /// The "Check a dungeon" setup.
   late DungeonParams _check = _session.params;
 
   DelvePrefs? get _prefs => DelvePrefsScope.maybeOf(context);
 
-  /// Unsaved edits: the draft differs from the rules in use.
-  bool get _dirty => _draft != _session.rules;
+  /// What the draft edits: the session's rules without a library; with
+  /// one, the saved rules (the last ones saved here when there are no
+  /// prefs).
+  HouseRules get _rulesInUse =>
+      _library != null ? (_prefs?.rules ?? _base) : _session.rules;
 
-  /// Whether the session's rules differ from the saved ones.
+  /// Unsaved edits: the draft differs from the rules in use.
+  bool get _dirty => _draft != _rulesInUse;
+
+  /// Without a library: whether the session's rules differ from the saved
+  /// ones (the share-code notice).
   bool get _unsavedSessionRules {
     final prefs = _prefs;
-    return prefs != null && _session.rules != prefs.rules;
+    return _library == null && prefs != null && _session.rules != prefs.rules;
+  }
+
+  /// With a library: whether the session is a new dungeon still being set
+  /// up (the phone New dungeon form before Generate): not started and not
+  /// yet an entry. Saving rules applies to it, since it is the next new
+  /// dungeon.
+  bool get _settingUpNew {
+    final library = _library;
+    return library != null &&
+        library.isEditing &&
+        library.openId == null &&
+        !_session.started;
+  }
+
+  /// With a library: whether an open entry runs on rules other than the
+  /// saved ones (the kept-rules notice). Never from the landing, where no
+  /// entry is open, nor for a new dungeon still being set up.
+  bool get _entryKeepsOwnRules {
+    final library = _library;
+    final prefs = _prefs;
+    return library != null &&
+        library.isEditing &&
+        !_settingUpNew &&
+        prefs != null &&
+        _session.rules != prefs.rules;
   }
 
   /// Follows the session's rules when they change under the page ("Use my
-  /// saved rules"), unless the draft has edits of its own.
+  /// saved rules"), unless the draft has edits of its own. With a library
+  /// the draft never follows the session: only this page changes the
+  /// saved rules.
   void _sync(DungeonSession session) {
     _session = session;
-    if (session.rules == _base) return;
+    if (_library != null || session.rules == _base) return;
     if (_draft == _base) _draft = session.rules;
     _base = session.rules;
   }
@@ -132,13 +202,20 @@ class _HouseRulesScreenState extends State<HouseRulesScreen> {
     ?..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(text)));
 
-  /// Save rules: validate, switch the session, persist. Returns false
-  /// (changing nothing) when the draft is invalid. [announce] shows "Rules
-  /// saved" (not when leaving the page right after).
+  /// Save rules: validate, switch the session (without a library, or for
+  /// a new dungeon still being set up), persist. Returns false (changing nothing) when the draft is invalid.
+  /// [announce] shows "Rules saved" (not when leaving the page right
+  /// after).
   Future<bool> _save({bool announce = true}) async {
     final draft = _draft;
     if (draft.validate().isNotEmpty) return false;
-    if (draft != _session.rules) {
+    if (_library != null) {
+      // New dungeons only: the open entry keeps its own rules, but a new
+      // dungeon still being set up (the phone form) takes them, so its
+      // draft re-fits and Generate builds with them.
+      _base = draft;
+      if (_settingUpNew && draft != _session.rules) _session.setRules(draft);
+    } else if (draft != _session.rules) {
       _base = draft;
       _session.setRules(draft);
     }
@@ -175,9 +252,26 @@ class _HouseRulesScreenState extends State<HouseRulesScreen> {
 
   /// "Generate with these rules": saves, rolls a new dungeon with the
   /// checked setup, leaves the page and calls [HouseRulesScreen.onGenerated].
+  ///
+  /// Without a library the session regenerates in place. With one the new
+  /// dungeon (a fresh seed, built with the rules just saved, in the saved
+  /// map style) becomes a new entry with a one-step history, and the entry
+  /// that was open is saved first and left as it was.
   Future<void> _generate() async {
+    final draft = _draft;
     if (!await _save(announce: false) || !mounted) return;
-    _session.generate(_checkParams);
+    final library = _library;
+    if (library != null) {
+      library.openShared(
+        _session,
+        params: _checkParams.copyWith(
+            seed: DungeonGenerator.randomSeed(), lootNonce: 0),
+        rules: draft,
+        palette: _prefs?.palette,
+      );
+    } else {
+      _session.generate(_checkParams);
+    }
     Navigator.of(context).pop();
     widget.onGenerated?.call();
   }
@@ -275,6 +369,11 @@ class _HouseRulesScreenState extends State<HouseRulesScreen> {
         onReset: _reset,
         onSave: canSave ? _save : null,
       ),
+      if (_entryKeepsOwnRules)
+        const RulesNotice(
+          key: HouseRulesScreen.keptRulesNoticeKey,
+          message: kKeptRulesNotice,
+        ),
       if (_unsavedSessionRules)
         RulesNotice(
           key: HouseRulesScreen.sharedNoticeKey,

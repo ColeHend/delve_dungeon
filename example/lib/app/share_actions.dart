@@ -7,12 +7,16 @@ import 'package:google_fonts/google_fonts.dart';
 
 import 'exporter.dart';
 import 'library.dart';
+import 'prefs.dart';
 import 'session.dart';
 
 // The Export / share-code actions shared by the desktop Export menu and the
 // phone More menu. Each takes the context to show its SnackBar (and, for
 // paste, the rules dialog) from; pass a context that stays mounted while
-// the action runs (the screen, not a menu that is closing).
+// the action runs (the screen, not a menu that is closing). Both menus
+// paste through [pasteShareCodeInDungeon], which opens a pasted dungeon as
+// a new saved entry when the app has a [DungeonLibrary] and loads it into
+// the open dungeon otherwise.
 
 /// SnackBar after [copyShareCode].
 const kShareCodeCopied = 'Share code copied';
@@ -81,7 +85,9 @@ Future<void> copyShareCode(BuildContext context, DungeonSession session) async {
 /// * a bare seed: the current settings with that seed (loot nonce 0);
 /// * anything else: [kNotAShareCode], nothing changes.
 ///
-/// Shows [kDungeonLoaded] when something was loaded.
+/// Shows [kDungeonLoaded] when something was loaded. This is the paste of
+/// the app without a [DungeonLibrary]; with one, the menus use
+/// [openSharedFromClipboard] instead ([pasteShareCodeInDungeon]).
 Future<PasteOutcome> pasteShareCode(
     BuildContext context, DungeonSession session) async {
   final messenger = ScaffoldMessenger.maybeOf(context);
@@ -116,8 +122,9 @@ Future<PasteOutcome> pasteShareCode(
 
 /// Reads the clipboard and opens what it holds as a new saved dungeon
 /// ([DungeonLibrary.openShared]), never touching the dungeon that was
-/// open. For the landing's "Open share code", and for the in-dungeon paste
-/// once it saves entries.
+/// open: the landing's "Open share code", and "Paste share code" inside a
+/// dungeon when the app has a library ([pasteShareCodeInDungeon]), where
+/// the dungeon route stays up and shows the new entry.
 ///
 /// [rules] are the saved house rules (`DelvePrefs.rules`), which a pasted
 /// code is compared with; [settings] are the settings a bare seed is
@@ -173,6 +180,32 @@ Future<PasteOutcome> openSharedFromClipboard(
   }
   _snack(messenger, kDungeonLoaded);
   return PasteOutcome.loaded;
+}
+
+/// "Paste share code" from inside a dungeon (the desktop Export menu, the
+/// phone More menu).
+///
+/// With a [DungeonLibrary] above [context] (the landing's dungeon route):
+/// [openSharedFromClipboard], so the pasted dungeon becomes a new entry and
+/// the open one is never overwritten. The code is compared with the saved
+/// house rules (`DelvePrefs.rules`, the defaults without prefs), "Keep
+/// mine" means those rules, a bare seed gets the session's settings with
+/// the saved rules (rooms clamped), and the new entry is drawn in the saved
+/// map style (the session's without prefs).
+///
+/// Without a library: [pasteShareCode], into the open dungeon.
+Future<PasteOutcome> pasteShareCodeInDungeon(
+    BuildContext context, DungeonSession session) {
+  final library = DungeonLibraryScope.read(context);
+  if (library == null) return pasteShareCode(context, session);
+  final prefs = DelvePrefsScope.maybeOf(context);
+  return openSharedFromClipboard(
+    context,
+    session: session,
+    library: library,
+    rules: prefs?.rules ?? HouseRules.defaults(),
+    palette: prefs?.palette,
+  );
 }
 
 /// The clipboard's text, or '' when it is empty or cannot be read.
@@ -289,7 +322,9 @@ String mapFileName(String name) {
 /// Renders the map as the session shows it (palette, view, loot markers in
 /// the DM view, boss marker, room labels; no coordinates or selection) at
 /// 24 px cells and pixel ratio 2, hands it to [exporter] (default: the
-/// [MapExporterScope]'s) as "<dungeon name>.png" ([mapFileName]) and shows
+/// [MapExporterScope]'s) as "<dungeon name>.png" ([mapFileName] of
+/// [DungeonSession.displayName]: a saved entry's title, else the generated
+/// name) and shows
 /// [kMapSaved], [kMapShared] or [kMapSaveFailed]; nothing on cancel.
 Future<ExportOutcome> saveMapPng(BuildContext context, DungeonSession session,
     [MapExporter? exporter]) async {
@@ -306,7 +341,7 @@ Future<ExportOutcome> saveMapPng(BuildContext context, DungeonSession session,
       showBossMarker: d.params.showsBossMarker,
       roomLabel: d.roomLabel,
     );
-    outcome = await target.savePng(bytes, mapFileName(d.name));
+    outcome = await target.savePng(bytes, mapFileName(session.displayName));
   } catch (e, stack) {
     debugPrint('Map export failed: $e\n$stack');
     outcome = ExportOutcome.failed;

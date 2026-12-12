@@ -4,6 +4,7 @@ import 'package:delve_dungeon/delve_dungeon.dart';
 import 'package:flutter/material.dart';
 
 import '../app/session.dart';
+import '../app/undo_snack_bar.dart';
 import 'loot_sheet.dart';
 import 'more_menu.dart';
 import 'room_sheet.dart';
@@ -12,10 +13,12 @@ import 'room_sheet.dart';
 /// (Phone-Room.dc.html), the loot sheet (Phone-Loot.dc.html) and the More
 /// menu.
 ///
-/// Portrait: a 60 px header (back, dungeon name and summary, Regenerate,
-/// More actions), the DM view | Players row with the grid size, the square
-/// map, a hint (or the crowded-grid warning), the tool dock and the loot
-/// peek pinned to the bottom. Selecting a room slides the room sheet up
+/// Portrait: a 60 px header (back, the dungeon's name and summary,
+/// Regenerate, More actions), the DM view | Players row with the grid size,
+/// the square map, a hint (or the crowded-grid warning), the tool dock and
+/// the loot peek pinned to the bottom (an undo SnackBar floats above it,
+/// [ReserveSnackBarSpace]). The name is [DungeonSession.displayName]: a
+/// saved entry's title, else the generated name. Selecting a room slides the room sheet up
 /// over the bottom of the screen; the map above it stays tappable.
 ///
 /// Landscape (wider than tall): the map on the left and a side column
@@ -128,7 +131,7 @@ class _Header extends StatelessWidget {
                   header: true,
                   liveRegion: true,
                   child: Text(
-                    d.name,
+                    session.displayName,
                     key: const ValueKey('phone-map-title'),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
@@ -435,12 +438,15 @@ class _PortraitBody extends StatelessWidget {
               ),
               // Phone-Room shows no peek; keep its space so the map does
               // not jump when the sheet opens.
-              Visibility(
-                visible: !roomOpen,
-                maintainSize: true,
-                maintainAnimation: true,
-                maintainState: true,
-                child: _peek(context, session),
+              // The undo SnackBar (dungeon route only) floats above it.
+              ReserveSnackBarSpace(
+                child: Visibility(
+                  visible: !roomOpen,
+                  maintainSize: true,
+                  maintainAnimation: true,
+                  maintainState: true,
+                  child: _peek(context, session),
+                ),
               ),
             ],
           ),

@@ -25,7 +25,9 @@ String mapImageRowLabel() => PlatformMapExporter.sharesOn(defaultTargetPlatform)
 ///
 /// The share-code, image and All dungeons rows close the sheet first, then
 /// run their action (app/share_actions.dart) against [context], which
-/// stays mounted.
+/// stays mounted. Paste goes through [pasteShareCodeInDungeon]: with a
+/// library, a pasted dungeon opens as a new saved entry on this map;
+/// without one it replaces the dungeon.
 Future<void> showMoreMenu(BuildContext context, {VoidCallback? onAllDungeons}) {
   final session = DungeonScope.read(context);
   final messenger = ScaffoldMessenger.maybeOf(context);
@@ -45,7 +47,7 @@ Future<void> showMoreMenu(BuildContext context, {VoidCallback? onAllDungeons}) {
       session: session,
       messenger: messenger,
       onCopyShareCode: () => copyShareCode(context, session),
-      onPasteShareCode: () => pasteShareCode(context, session),
+      onPasteShareCode: () => pasteShareCodeInDungeon(context, session),
       onSaveMapImage: () => saveMapPng(context, session, exporter),
       onHouseRules: () => openHouseRules(context),
       onAllDungeons: onAllDungeons,
