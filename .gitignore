@@ -1,0 +1,6 @@
+# Flutter/Dart build output (example/.gitignore covers the example app)
+.dart_tool/
+build/
+
+# Packaged APK and zip from tool/package.sh
+dist/

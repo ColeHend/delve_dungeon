@@ -1,0 +1,239 @@
+# delve_dungeon
+
+The Dart side of Delve: seeded dungeon generation, your loot rules, and the
+classic blue map painter from the design.
+
+```
+lib/
+  delve_dungeon.dart            exports everything below
+  src/core/                     pure Dart, no Flutter imports
+    rng.dart                    Mulberry32 seeded random numbers
+    models.dart                 sizes, dangers, rarities, rooms, doors, layout, walls
+    house_rules.dart            every number the generator uses, with JSON save/load
+    layout_generator.dart       rooms, corridors, doors, traps, stairs, numbering
+    loot_calculator.dart        loot score, rarity cap, item spread, gold
+    names.dart                  "Undercroft of the Weeping Bell"
+    dungeon_generator.dart      DungeonParams, Dungeon, DungeonGenerator, helpers
+  src/ui/
+    delve_theme.dart            colors, rarity colors, map palettes, ThemeData
+    dungeon_map.dart            DungeonMap widget + DungeonMapPainter
+test/                           pins the design prototype's outputs
+example/                        one-screen demo app (the thing you run)
+tool/package.sh                 builds the APK and Linux zip into dist/
+```
+
+## Run and build the app
+
+The app you can run is in `example/`. Everything below runs on Linux.
+
+### Prerequisites
+
+- Flutter stable, 3.16 or newer (tested on 3.50.3). Run `flutter doctor` to see
+  what's missing.
+- For the Linux desktop app (Ubuntu/Debian package names):
+
+  ```
+  sudo apt install clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev
+  flutter config --enable-linux-desktop
+  ```
+
+- For Android: the Android SDK (platform 36, NDK 28.2.13676358) and JDK 17+.
+  The first build also downloads Gradle, the Android Gradle plugin and Kotlin.
+
+### Run it
+
+```
+cd example
+flutter pub get
+flutter run -d linux                 # opens a desktop window
+```
+
+On a phone or emulator:
+
+```
+flutter devices                      # phone plugged in with USB debugging on
+flutter emulators                    # or list your emulators...
+flutter emulators --launch <id>      # ...and start one
+flutter run -d <device id>
+```
+
+While it runs, press `r` to hot reload after a code change and `q` to quit.
+
+### Make the APK and Linux zip
+
+From the repo root:
+
+```
+tool/package.sh            # both
+tool/package.sh apk        # APK only
+tool/package.sh linux      # Linux zip only
+```
+
+It builds release versions and puts them in `dist/`:
+
+| File | What it is |
+| --- | --- |
+| `dist/Delve-0.1.0.apk` | Installs on any Android phone (about 70 MB) |
+| `dist/Delve-0.1.0-linux-x64.zip` | A `Delve` folder to unzip and run on a Linux desktop |
+
+The script runs `flutter build` for you. To run those builds yourself:
+
+```
+cd example
+flutter build apk --release      # build/app/outputs/flutter-apk/app-release.apk
+flutter build linux --release    # build/linux/x64/release/bundle/delve
+```
+
+### Install the APK on your phone
+
+With a USB cable: turn on Developer options and USB debugging on the phone,
+plug it in, then
+
+```
+adb install -r dist/Delve-0.1.0.apk
+```
+
+Without a cable: copy the APK to the phone (Google Drive, email it to
+yourself, or USB file transfer), open it from the Files app, and allow
+"Install unknown apps" for that app when asked. If Play Protect warns about
+an unknown developer, tap "Install anyway". Delve shows up in the app drawer.
+
+To update, install the new APK over the old one. Release builds are signed
+with this computer's Android debug key (`~/.android/debug.keystore`), so an
+APK built here installs over one built here. An APK built on another
+computer has a different key: uninstall the old app first. A debug key is
+fine for sideloading; to publish on the Play Store, set up a real key
+(https://docs.flutter.dev/deployment/android#sign-the-app).
+
+For a smaller APK, `flutter build apk --release --split-per-abi` makes one
+file per phone CPU type; modern phones want `app-arm64-v8a-release.apk`.
+
+### Share the Linux zip
+
+Send `dist/Delve-0.1.0-linux-x64.zip`. The person unzips it, opens the
+`Delve` folder and runs `delve` (double-click, or `./delve` in a terminal).
+It needs a 64-bit Linux desktop with GTK 3, which Ubuntu, Mint, Fedora and
+Debian desktops already have, and no internet. A `README.txt` inside the zip
+tells them the same thing.
+
+The zip is Linux only. Flutter builds Windows apps only on Windows and Mac
+apps only on a Mac.
+
+### Release a new version
+
+Bump `version:` in `example/pubspec.yaml`, both halves (for example `0.1.0+1`
+to `0.1.1+2`; the number after `+` must go up for Android), then run
+`tool/package.sh` again. The file names in `dist/` follow the version.
+
+## Use it
+
+Add it to your app as a path dependency:
+
+```yaml
+dependencies:
+  delve_dungeon:
+    path: ../delve_dungeon
+```
+
+```dart
+final generator = DungeonGenerator(); // HouseRules.defaults()
+var dungeon = generator.generate(const DungeonParams(
+  cr: 4,
+  size: DungeonSize.medium,
+  rooms: 5,
+  danger: Danger.mixed,
+  boss: false,
+  seed: 2237996292,
+));
+
+dungeon.name;              // Cisterns of the Weeping Bell
+dungeon.loot.score;        // 9
+dungeon.loot.topRarity;    // Rarity.uncommon
+dungeon.loot.items;        // +1 Weapon in room 5, three commons
+formatGp(dungeon.loot.gold); // 500 gp
+
+// Settings that don't move rooms (CR, modifiers) keep the map:
+dungeon = generator.withParams(dungeon, dungeon.params.copyWith(cr: 5));
+// New items, same map:
+dungeon = generator.rerollLoot(dungeon);
+// Brand new dungeon:
+dungeon = generator.generate(
+    dungeon.params.copyWith(seed: DungeonGenerator.randomSeed(), lootNonce: 0));
+```
+
+Draw it:
+
+```dart
+DungeonMap(
+  layout: dungeon.layout,
+  cellSize: 24,                       // px per 5 ft square
+  palette: MapPalette.classicBlue,    // or parchment, night
+  view: MapView.dm,                   // players hides traps, loot, secret doors
+  loot: dungeon.loot.items,
+  showBossMarker: dungeon.params.bossApplies,
+  showCoordinates: true,              // A–Y across, 1–25 down
+  selectedRoom: selected,
+  onRoomTap: (room) => setState(() => selected = room.number),
+)
+```
+
+Wrap it in an `InteractiveViewer` for pinch zoom on phones.
+
+## Same seed, same dungeon as the design
+
+The RNG and every generation step follow the JavaScript prototype in the
+design's desktop editor, call for call. A seed builds the same rooms, doors,
+traps and loot in both. `DungeonParams()` defaults to the editor's opening
+dungeon (seed `77FB·FDAE`). The RNG does its 32-bit math in 16-bit halves,
+so it stays exact on Flutter web too.
+
+Changing `HouseRules` (pool sizes, ranges) changes the loot a seed rolls, so
+save the rules alongside any seed you share.
+
+## Rule readings
+
+Where the brief left room, the code does this:
+
+- Medium rolls 3–5 items, so your Medium CR 4 example gets 1 Uncommon plus
+  2–4 Commons rather than exactly 1 Common.
+- Dead end removes the top prize (one fewer item) and multiplies gold. The
+  other items keep their rarities.
+- Boss and No combat can't both apply. No combat only counts for Puzzle and
+  Traps.
+- The loot score counts rooms that actually fit on the grid.
+  `layout.crowded` tells you when some didn't, and `suggestedGridSize` gives
+  a grid to offer instead.
+
+Each of these is one place in `loot_calculator.dart` or `DungeonParams`.
+
+## Tests
+
+```
+flutter test                    # package: parity suites, map widget tests, theme/fonts
+cd example && flutter test      # example app UI flow at 360 and 1280 dp wide
+```
+
+The expected values in `test/` were produced by the prototype, so a pass
+means the Dart build matches the design seed for seed.
+
+To run the same parity suites and the UI flow inside the real builds:
+
+```
+cd example
+flutter test integration_test -d linux
+flutter test integration_test -d <android device id>     # see `flutter devices`
+```
+
+## Fonts
+
+The theme loads Fraunces, Inter and JetBrains Mono through `google_fonts`. The
+five static files it needs are bundled in `assets/google_fonts/` (see the
+README there), so nothing is downloaded at runtime and a release Android build
+needs no INTERNET permission. Set `GoogleFonts.config.allowRuntimeFetching =
+false` in your app (the example does) so a weight that is not bundled logs an
+error instead of quietly going to the network. Tests load the fonts up front
+with `test/support/fonts.dart`.
+
+The design's Fraunces uses its SOFT axis at 100; `google_fonts` serves fixed
+instances, so for that look bundle the variable Fraunces font as an asset and
+set `fontVariations: [FontVariation('SOFT', 100)]`.

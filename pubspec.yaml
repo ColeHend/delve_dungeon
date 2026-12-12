@@ -1,0 +1,23 @@
+name: delve_dungeon
+description: Seeded D&D 5e dungeon generator, loot calculator and old-school map painter for the Delve app.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ">=3.2.0 <4.0.0"
+  flutter: ">=3.16.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  google_fonts: ^6.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  assets:
+    # Static fonts google_fonts finds by file name. See assets/google_fonts/README.md.
+    - assets/google_fonts/
