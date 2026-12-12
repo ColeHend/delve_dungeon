@@ -1,0 +1,353 @@
+import 'dart:math' as math;
+
+import 'package:delve_dungeon/delve_dungeon.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+
+import '../app/session.dart';
+
+/// Tooltip on top-bar controls that a later build wires up (House rules,
+/// Export).
+const String kComingLaterTooltip = 'Coming in a later build';
+
+/// The desktop editor's header (Main.dc.html lines 24-47, with the nav tabs
+/// of Rules.dc.html lines 32-36 in place of Main's breadcrumb).
+///
+/// A #10151F bar with a #232C3D bottom border and padding 10 x 20. Its
+/// groups flow like the artboard's `flex-wrap` header (gap 10 vertical,
+/// 18 horizontal, a `flex: 1 1 20px` spacer after the nav): brand mark and
+/// "Delve" wordmark; "Dungeons | House rules" tabs; the map tool group with
+/// Undo / Redo; the seed chip and Export. On narrow windows the right-hand
+/// groups drop to a second line instead of overflowing.
+///
+/// Reads the session from [DungeonScope].
+class EditorTopBar extends StatelessWidget {
+  /// Creates the bar. [onHouseRules] and [onExport] are null until those
+  /// screens exist; the controls are then drawn at opacity .45 with the
+  /// tooltip [kComingLaterTooltip].
+  const EditorTopBar({super.key, this.onHouseRules, this.onExport});
+
+  /// Opens the House rules page, or null to show the tab disabled.
+  final VoidCallback? onHouseRules;
+
+  /// Opens the export dialog, or null to show the button disabled.
+  final VoidCallback? onExport;
+
+  @override
+  Widget build(BuildContext context) {
+    final session = DungeonScope.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+      decoration: const BoxDecoration(
+        color: DelveColors.bar,
+        border: Border(bottom: BorderSide(color: DelveColors.outline)),
+      ),
+      child: _HeaderWrap(
+        flexIndex: 2,
+        children: [
+          // Main.dc.html lines 25-28: 28 px mark, gap 10, Fraunces 22/700.
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const ExcludeSemantics(
+                  child: DelveIcon(DelveIcons.logo, size: 28)),
+              const SizedBox(width: 10),
+              Semantics(
+                header: true,
+                child: Text('Delve', style: DelveText.wordmark()),
+              ),
+            ],
+          ),
+          _NavTabs(onHouseRules: onHouseRules),
+          // Main.dc.html line 34: `flex: 1 1 20px`.
+          const SizedBox.shrink(),
+          ToolPalette(
+            selected: session.tool,
+            onSelected: session.setTool,
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DelveIconButton(
+                  icon: const DelveIcon(DelveIcons.undo),
+                  tooltip: 'Undo',
+                  size: DelveIconButtonSize.toolbar,
+                  color: DelveColors.onSurfaceVariant,
+                  onPressed: session.canUndo ? session.undo : null,
+                ),
+                const SizedBox(width: 2),
+                DelveIconButton(
+                  icon: const DelveIcon(DelveIcons.redo),
+                  tooltip: 'Redo',
+                  size: DelveIconButtonSize.toolbar,
+                  color: DelveColors.onSurfaceVariant,
+                  onPressed: session.canRedo ? session.redo : null,
+                ),
+              ],
+            ),
+          ),
+          // Main.dc.html lines 43-46: seed chip and Export, gap 8.
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SeedChip(seed: session.params.seed),
+              const SizedBox(width: 8),
+              _maybeComingLater(
+                enabled: onExport != null,
+                child: DelveRaisedButton(
+                  label: 'Export',
+                  icon: const DelveIcon(DelveIcons.export),
+                  onPressed: onExport,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+Widget _maybeComingLater({required bool enabled, required Widget child}) =>
+    enabled
+        ? child
+        : Tooltip(
+            message: kComingLaterTooltip,
+            excludeFromSemantics: true,
+            child: child,
+          );
+
+/// "Dungeons | House rules" (Rules.dc.html lines 32-36, without its
+/// Settings tab): gap 4, 36 px tabs with padding 0 12, r9, 13/600. The
+/// current page (Dungeons) sits on #1B2332 in #E8ECF3; others are #A3ADBF.
+class _NavTabs extends StatelessWidget {
+  const _NavTabs({required this.onHouseRules});
+
+  final VoidCallback? onHouseRules;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        container: true,
+        explicitChildNodes: true,
+        label: 'Main',
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Semantics(
+              container: true,
+              selected: true,
+              label: 'Dungeons',
+              child: const ExcludeSemantics(
+                child: _NavTabBox(label: 'Dungeons', active: true),
+              ),
+            ),
+            const SizedBox(width: 4),
+            delveDisabledFade(
+              enabled: onHouseRules != null,
+              child: DelveTapTarget(
+                onTap: onHouseRules,
+                semanticLabel: 'House rules',
+                selected: false,
+                tooltip: onHouseRules == null ? kComingLaterTooltip : null,
+                focusRadius: DelveRadii.toggle,
+                builder: (context, state) => _NavTabBox(
+                  label: 'House rules',
+                  active: false,
+                  hovered: state.hovered,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+}
+
+class _NavTabBox extends StatelessWidget {
+  const _NavTabBox(
+      {required this.label, required this.active, this.hovered = false});
+
+  final String label;
+  final bool active;
+  final bool hovered;
+
+  @override
+  Widget build(BuildContext context) {
+    final base = Theme.of(context).textTheme.labelMedium!;
+    return Container(
+      height: 36,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: active ? DelveColors.controlRaised : const Color(0x00000000),
+        borderRadius: BorderRadius.circular(DelveRadii.toggle),
+      ),
+      child: Text(
+        label,
+        maxLines: 1,
+        style: base.copyWith(
+          color: active || hovered
+              ? DelveColors.onSurface
+              : DelveColors.onSurfaceVariant,
+        ),
+      ),
+    );
+  }
+}
+
+/// A CSS `flex-wrap: wrap; align-items: center` row: children keep their
+/// natural size, lines break greedily with [_RenderHeaderWrap.hGap]
+/// between items and [_RenderHeaderWrap.vGap] between lines, and the child
+/// at [flexIndex] is a spacer with a 20 px basis that takes the free space
+/// of its line (pushing what follows to the right edge).
+class _HeaderWrap extends MultiChildRenderObjectWidget {
+  const _HeaderWrap({required this.flexIndex, required super.children});
+
+  final int flexIndex;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderHeaderWrap(flexIndex);
+
+  @override
+  void updateRenderObject(
+          BuildContext context, _RenderHeaderWrap renderObject) =>
+      renderObject.flexIndex = flexIndex;
+}
+
+class _WrapParentData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderHeaderWrap extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _WrapParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _WrapParentData> {
+  _RenderHeaderWrap(this._flexIndex);
+
+  static const double hGap = 18;
+  static const double vGap = 10;
+  static const double flexBasis = 20;
+
+  int _flexIndex;
+  int get flexIndex => _flexIndex;
+  set flexIndex(int v) {
+    if (v == _flexIndex) return;
+    _flexIndex = v;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _WrapParentData) {
+      child.parentData = _WrapParentData();
+    }
+  }
+
+  List<RenderBox> get _kids {
+    final out = <RenderBox>[];
+    var child = firstChild;
+    while (child != null) {
+      out.add(child);
+      child = childAfter(child);
+    }
+    return out;
+  }
+
+  Size _run(BoxConstraints constraints, {required bool dry}) {
+    final maxW = constraints.maxWidth;
+    final kids = _kids;
+    final childConstraints = BoxConstraints(maxWidth: maxW);
+    final sizes = <Size>[];
+    for (var i = 0; i < kids.length; i++) {
+      final child = kids[i];
+      if (i == _flexIndex) {
+        if (!dry) child.layout(BoxConstraints.tight(Size.zero));
+        sizes.add(const Size(flexBasis, 0));
+      } else if (dry) {
+        sizes.add(child.getDryLayout(childConstraints));
+      } else {
+        child.layout(childConstraints, parentUsesSize: true);
+        sizes.add(child.size);
+      }
+    }
+
+    // Greedy line breaking, as flex-wrap does with `gap`.
+    final lines = <List<int>>[];
+    final lineWidths = <double>[];
+    var current = <int>[];
+    var width = 0.0;
+    for (var i = 0; i < sizes.length; i++) {
+      final w = sizes[i].width;
+      if (current.isNotEmpty && width + hGap + w > maxW) {
+        lines.add(current);
+        lineWidths.add(width);
+        current = <int>[];
+        width = 0;
+      }
+      width += (current.isEmpty ? 0 : hGap) + w;
+      current.add(i);
+    }
+    if (current.isNotEmpty) {
+      lines.add(current);
+      lineWidths.add(width);
+    }
+
+    var y = 0.0;
+    var widest = 0.0;
+    for (var l = 0; l < lines.length; l++) {
+      final line = lines[l];
+      final lineH =
+          line.fold<double>(0, (h, i) => math.max(h, sizes[i].height));
+      final extra = maxW.isFinite && line.contains(_flexIndex)
+          ? math.max(0.0, maxW - lineWidths[l])
+          : 0.0;
+      var x = 0.0;
+      for (final i in line) {
+        if (!dry) {
+          (kids[i].parentData! as _WrapParentData).offset =
+              Offset(x, y + (lineH - sizes[i].height) / 2);
+        }
+        x += sizes[i].width + (i == _flexIndex ? extra : 0) + hGap;
+      }
+      widest = math.max(widest, lineWidths[l] + extra);
+      y += lineH + (l < lines.length - 1 ? vGap : 0);
+    }
+    return constraints.constrain(Size(maxW.isFinite ? maxW : widest, y));
+  }
+
+  @override
+  void performLayout() => size = _run(constraints, dry: false);
+
+  @override
+  Size computeDryLayout(covariant BoxConstraints constraints) =>
+      _run(constraints, dry: true);
+
+  @override
+  double computeMinIntrinsicWidth(double height) => _kids.fold(
+      0, (w, c) => math.max(w, c.getMinIntrinsicWidth(double.infinity)));
+
+  @override
+  double computeMaxIntrinsicWidth(double height) {
+    final kids = _kids;
+    var w = 0.0;
+    for (var i = 0; i < kids.length; i++) {
+      w += i == _flexIndex
+          ? flexBasis
+          : kids[i].getMaxIntrinsicWidth(double.infinity);
+    }
+    return w + hGap * math.max(0, kids.length - 1);
+  }
+
+  @override
+  double computeMinIntrinsicHeight(double width) =>
+      _run(BoxConstraints(maxWidth: width), dry: true).height;
+
+  @override
+  double computeMaxIntrinsicHeight(double width) =>
+      computeMinIntrinsicHeight(width);
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      defaultPaint(context, offset);
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
+}

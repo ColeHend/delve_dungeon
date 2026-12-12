@@ -1,17 +1,20 @@
+import 'package:delve_dungeon_example/app/shell.dart';
+import 'package:delve_dungeon_example/desktop/editor_screen.dart';
 import 'package:delve_dungeon_example/main.dart';
+import 'package:delve_dungeon_example/phone/phone_flow.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../test/support/fonts.dart';
 import 'support/app_flow.dart';
 
-// Runs the scripted UI flow on the host VM at four window sizes: a phone
-// in portrait (360x800) and in landscape (844x390), both below the desktop
-// breakpoint so they drive the phone flow, the Linux template's default
-// window (1280x720) and a taller desktop window (1280x800), which drive the
-// desktop screen. The 720 px height matters: a shorter viewport builds fewer
-// of the ListView's items ahead of time, which once hid a bug in the test
-// helper until it ran in the real Linux window.
+// Runs the scripted UI flow on the host VM at six window sizes:
+//
+// * phone flow: a phone in portrait (360x800) and in landscape (844x390,
+//   wide enough for the desktop but too short, see usesPhoneLayout);
+// * desktop editor with the inspector under the map: 1024x768;
+// * desktop editor in three columns: the Linux template's default window
+//   (1280x720), a taller one (1280x800) and the artboard (1440x940).
 //
 // Logical size == physical size (pixel ratio 1), so the layout sees exactly
 // these dp. Any RenderFlex overflow or other framework error fails the test
@@ -23,8 +26,10 @@ void main() {
   for (final size in const [
     Size(360, 800),
     Size(844, 390),
+    Size(1024, 768),
     Size(1280, 720),
     Size(1280, 800),
+    Size(1440, 940),
   ]) {
     testWidgets(
         'example app works at ${size.width.toInt()}x${size.height.toInt()}',
@@ -35,6 +40,26 @@ void main() {
 
       await tester.pumpWidget(const DelveDemo());
       await tester.pumpAndSettle();
+
+      // The layout the window size calls for.
+      final phone = usesPhoneLayout(size);
+      expect(find.byType(PhoneFlow), phone ? findsOneWidget : findsNothing);
+      expect(find.byType(EditorScreen), phone ? findsNothing : findsOneWidget);
+      if (!phone) {
+        final threeColumns = size.width >= EditorScreen.threeColumnWidth;
+        expect(find.byKey(EditorScreen.inspectorScrollKey),
+            threeColumns ? findsOneWidget : findsNothing);
+        final inspector =
+            tester.getRect(find.byKey(EditorScreen.inspectorBlockKey));
+        final map = tester.getRect(find.byKey(EditorScreen.mainScrollKey));
+        if (threeColumns) {
+          expect(inspector.left, map.right);
+          expect(inspector.width, EditorScreen.inspectorWidth);
+        } else {
+          expect(inspector.left, map.left);
+        }
+      }
+
       await exerciseApp(tester);
       expect(tester.takeException(), isNull);
     });

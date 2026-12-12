@@ -29,9 +29,15 @@ class MapLegend extends StatelessWidget {
     super.key,
     this.palette = MapPalette.classicBlue,
     this.showDmNote = true,
+    this.trailing = const [],
   });
 
+  /// Paper and wall colours of the swatches.
   final MapPalette palette;
+
+  /// Extra items flowing after the note in the same wrap (the desktop map
+  /// pane puts its map style picker here, so it takes no line of its own).
+  final List<Widget> trailing;
 
   /// Shows "DM view only: traps, loot, secret and locked doors".
   final bool showDmNote;
@@ -63,6 +69,7 @@ class MapLegend extends StatelessWidget {
           ),
         if (showDmNote)
           Text(dmNote, style: label.copyWith(color: DelveColors.muted)),
+        ...trailing,
       ],
     );
   }

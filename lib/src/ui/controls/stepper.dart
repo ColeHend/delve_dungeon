@@ -41,8 +41,13 @@ class DelveStepper extends StatelessWidget {
   Widget build(BuildContext context) {
     final d = DelveDensity.of(context);
     final desktop = d.isDesktop;
+    // One line: the desktop label row is a fixed 24 px, and two steppers
+    // share 264 px there, so large text sizes would wrap and clip.
     final labelText = Text(
       label,
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.ellipsis,
       style: kitInter(desktop ? 13 : 14, weight: FontWeight.w600),
     );
     Widget labelRow = Row(

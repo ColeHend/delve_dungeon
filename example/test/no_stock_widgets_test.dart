@@ -1,3 +1,4 @@
+import 'package:delve_dungeon_example/desktop/editor_screen.dart';
 import 'package:delve_dungeon_example/main.dart';
 import 'package:delve_dungeon_example/phone/new_dungeon_screen.dart';
 import 'package:flutter/material.dart';
@@ -7,8 +8,9 @@ import '../../test/support/fonts.dart';
 
 // The screens are built from the design kit only: no stock Material
 // controls that the design replaces. Checked on the phone flow (form, grid
-// sheet, map, room sheet, loot sheet, More menu) and on the desktop screen,
-// with every scroll view scrolled through so every item gets built.
+// sheet, map, room sheet, loot sheet, More menu) and in the desktop editor
+// at 1280x800 (three columns) and 1024x768 (inspector under the map), on
+// both inspector tabs, with every scroll view scrolled through.
 
 void main() {
   setUpAll(loadBundledFonts);
@@ -101,17 +103,34 @@ void main() {
     semantics.dispose();
   });
 
-  testWidgets('no stock widgets on the desktop screen at 1280x800',
-      (tester) async {
-    setSize(tester, const Size(1280, 800));
-    await tester.pumpWidget(const DelveDemo());
-    await tester.pumpAndSettle();
-    // Open a room so the room detail is on screen too.
-    tester.semantics.tap(find.semantics.byLabel(RegExp(r'^Room 1, ')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('room-detail-1'), skipOffstage: false),
-        findsOneWidget);
-    await scrollThrough(tester, 'on the desktop screen',
-        of: find.byKey(GeneratorScreen.listKey));
-  });
+  for (final size in const [Size(1280, 800), Size(1024, 768)]) {
+    final name = '${size.width.toInt()}x${size.height.toInt()}';
+    testWidgets('no stock widgets in the desktop editor at $name',
+        (tester) async {
+      setSize(tester, size);
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(const DelveDemo());
+      await tester.pumpAndSettle();
+      expect(find.byType(EditorScreen), findsOneWidget);
+
+      // Loot tab first, then a room open in the Rooms tab.
+      Future<void> scrollColumns(String where) async {
+        await scrollThrough(tester, 'in the settings $where',
+            of: find.byKey(EditorScreen.panelScrollKey));
+        await scrollThrough(tester, 'in the map column $where',
+            of: find.byKey(EditorScreen.mainScrollKey));
+        if (size.width >= EditorScreen.threeColumnWidth) {
+          await scrollThrough(tester, 'in the inspector $where',
+              of: find.byKey(EditorScreen.inspectorScrollKey));
+        }
+      }
+
+      await scrollColumns('on the Loot tab');
+      tester.semantics.tap(find.semantics.byLabel(RegExp(r'^Room 1, ')).first);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('room-detail-1')), findsOneWidget);
+      await scrollColumns('on the Rooms tab');
+      semantics.dispose();
+    });
+  }
 }

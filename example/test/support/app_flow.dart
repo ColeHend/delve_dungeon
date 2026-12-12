@@ -1,7 +1,8 @@
 import 'package:delve_dungeon/delve_dungeon.dart';
 import 'package:delve_dungeon_example/app/session.dart';
 import 'package:delve_dungeon_example/app/shell.dart';
-import 'package:delve_dungeon_example/main.dart';
+import 'package:delve_dungeon_example/desktop/editor_screen.dart';
+import 'package:delve_dungeon_example/desktop/map_pane.dart';
 import 'package:delve_dungeon_example/phone/loot_sheet.dart';
 import 'package:delve_dungeon_example/phone/map_screen.dart';
 import 'package:delve_dungeon_example/phone/new_dungeon_screen.dart';
@@ -18,14 +19,14 @@ import 'package:flutter_test/flutter_test.dart';
 // [exerciseApp] picks the flow by window size, as the app does
 // ([usesPhoneLayout]): on phone windows (narrower than kDesktopBreakpoint,
 // or a phone in landscape) the phone flow (New dungeon form, map, room
-// sheet, loot sheet), otherwise the desktop GeneratorScreen.
+// sheet, loot sheet), otherwise the desktop EditorScreen (Main.dc.html).
 //
 // Controls are found by semantics label, ValueKey or text, never by widget
 // type, so the flow keeps working when a control's implementation changes.
 // The session is read only to check what a control did.
 
 /// Drives the app once, through the phone flow on a phone-sized window
-/// ([usesPhoneLayout]) and through the desktop screen otherwise.
+/// ([usesPhoneLayout]) and through the desktop editor otherwise.
 Future<void> exerciseApp(WidgetTester tester) async {
   final view = tester.view;
   if (usesPhoneLayout(view.physicalSize / view.devicePixelRatio)) {
@@ -151,33 +152,26 @@ Future<void> exercisePhoneFlow(WidgetTester tester) async {
 }
 
 // ---------------------------------------------------------------------------
-// Desktop flow: everything lives in one ListView, so each step scrolls its
-// target into view first: widgets past the cache extent are not built at all
-// (at 1280x720 the loot panel is not built until it is scrolled near).
+// Desktop editor (Main.dc.html): top bar, settings column, map pane and
+// inspector, each in its own scroll view (or the map and inspector sharing
+// one below 1280 px). Every widget is built up front, so each step only
+// scrolls its target into view before tapping it.
 
-final _list = find.byKey(GeneratorScreen.listKey);
-final _scrollable =
-    find.descendant(of: _list, matching: find.byType(Scrollable)).first;
+final _editor = find.byType(EditorScreen);
+final _metaText = find.byKey(const ValueKey('dungeon-meta'));
 
 DungeonSession _session(WidgetTester tester) =>
-    DungeonScope.read(tester.element(_list));
+    DungeonScope.read(tester.element(_editor));
 
 DungeonParams _params(WidgetTester tester) => _session(tester).params;
 
-Future<void> _toTop(WidgetTester tester) async {
-  final position = tester.state<ScrollableState>(_scrollable).position;
-  position.jumpTo(position.minScrollExtent);
-  await tester.pump();
-}
-
-Future<void> _reveal(WidgetTester tester, Finder finder) async {
-  await _toTop(tester);
-  await tester.scrollUntilVisible(finder, 300, scrollable: _scrollable);
+Future<void> _show(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
   await tester.pumpAndSettle();
 }
 
 Future<void> _tap(WidgetTester tester, Finder finder) async {
-  await _reveal(tester, finder);
+  await _show(tester, finder);
   await tester.tap(finder);
   await tester.pumpAndSettle();
 }
@@ -186,9 +180,23 @@ Future<void> _tapLabel(WidgetTester tester, Pattern label) =>
     _tap(tester, find.bySemanticsLabel(label));
 
 /// The meta line: "CR 6 · Large · 8 rooms · Horde · 25×25 (125×125 ft)".
-Future<String> _meta(WidgetTester tester) async {
-  await _toTop(tester);
-  return tester.widget<Text>(find.byKey(const ValueKey('dungeon-meta'))).data!;
+String _meta(WidgetTester tester) => tester.widget<Text>(_metaText).data!;
+
+/// The meta line for [d] built from its parameters (rooms: the ones placed,
+/// fewer than asked for on a crowded grid), as Dungeon.meta words it.
+String _metaFor(Dungeon d) => _metaOf(d.params, d.layout.placedRooms);
+
+String _metaOf(DungeonParams p, int rooms) =>
+    'CR ${p.cr} · ${p.size.label} · $rooms rooms · ${p.danger.label} · '
+    '${p.gridWidth}×${p.gridHeight} '
+    '(${p.gridWidth * 5}×${p.gridHeight * 5} ft)';
+
+/// Checks the meta line against the session's parameters, and that the map
+/// carries the same text in its label.
+void _expectMeta(WidgetTester tester) {
+  final meta = _meta(tester);
+  expect(meta, _metaFor(_session(tester).dungeon));
+  expect(find.semantics.byLabel('Dungeon map: $meta').evaluate(), isNotEmpty);
 }
 
 SemanticsFlags _flags(SemanticsNode node) =>
@@ -208,54 +216,59 @@ bool _enabled(String title) =>
     _flags(_switchNode(title)).isEnabled.toBoolOrNull() ?? true;
 
 /// The number a stepper shows (its value box: label + value).
-Future<int> _stepperValue(WidgetTester tester, String key, String label) async {
-  await _reveal(tester, find.byKey(ValueKey(key)));
-  return int.parse(find.semantics
-      .byPredicate((n) => n.label == label && n.value.isNotEmpty)
-      .evaluate()
-      .single
-      .value);
-}
+int _stepperValue(String label) => int.parse(find.semantics
+    .byPredicate((n) => n.label == label && n.value.isNotEmpty)
+    .evaluate()
+    .single
+    .value);
 
 Future<void> _toggle(WidgetTester tester, String key, String title) async {
-  final row = find.byKey(ValueKey(key));
-  await _reveal(tester, row);
   final before = _toggled(title);
-  await tester.tap(row);
-  await tester.pumpAndSettle();
+  await _tap(tester, find.byKey(ValueKey(key)));
   expect(_toggled(title), !before, reason: '$title should flip');
 }
 
-/// Drives every control of the desktop [GeneratorScreen] once and checks
-/// what each one is documented to do.
+Future<void> _enterGrid(WidgetTester tester, String key, String text) async {
+  final field = find.byKey(ValueKey(key));
+  await _show(tester, field);
+  await tester.enterText(field, text);
+  await tester.pumpAndSettle();
+}
+
+void _unfocus(WidgetTester tester) =>
+    tester.binding.focusManager.primaryFocus?.unfocus();
+
+/// Drives the desktop [EditorScreen] at the current window size: every
+/// generator control, a map room and the inspector, zoom, the seed chip,
+/// Undo / Redo and Generate, checking the meta line after each change.
 Future<void> exerciseDesktopFlow(WidgetTester tester) async {
   final semantics = tester.ensureSemantics();
-  final rules = _session(tester).rules;
-
-  expect(
-      find.semantics.byLabel(RegExp(r'^Dungeon map, ')).evaluate(), isNotEmpty);
+  expect(_editor, findsOneWidget);
+  final session = _session(tester);
+  final rules = session.rules;
+  _expectMeta(tester);
   final start = _params(tester);
-  final startMeta = await _meta(tester);
   expect(find.bySemanticsLabel('Copy seed ${formatSeed(start.seed)}'),
       findsOneWidget);
 
-  // Challenge rating steps by one and is restored.
+  // Challenge rating steps by one each way.
   await _tapLabel(tester, 'Raise challenge rating');
-  expect(await _meta(tester), contains('CR ${start.cr + 1} '));
-  expect(await _stepperValue(tester, 'stepper-cr', 'Challenge rating'),
-      start.cr + 1);
+  expect(_params(tester).cr, start.cr + 1);
+  expect(_stepperValue('Challenge rating'), start.cr + 1);
+  _expectMeta(tester);
   await _tapLabel(tester, 'Lower challenge rating');
   expect(_params(tester).cr, start.cr);
-  expect(await _meta(tester), startMeta);
+  _expectMeta(tester);
 
   // Rooms: more then fewer gets the very same dungeon back.
+  final startMeta = _meta(tester);
   await _tapLabel(tester, 'More rooms');
   expect(_params(tester).rooms, start.rooms + 1);
-  expect(
-      await _stepperValue(tester, 'stepper-rooms', 'Rooms'), start.rooms + 1);
+  expect(_stepperValue('Rooms'), start.rooms + 1);
+  _expectMeta(tester);
   await _tapLabel(tester, 'Fewer rooms');
   expect(_params(tester), start);
-  expect(await _meta(tester), startMeta);
+  expect(_meta(tester), startMeta);
 
   // The dice rolls within the size's [minRooms, maxRooms], never into the
   // stepper-only overflow.
@@ -264,182 +277,157 @@ Future<void> exerciseDesktopFlow(WidgetTester tester) async {
     await _tapLabel(tester, 'Roll a room count in range');
     final rooms = _params(tester).rooms;
     expect(rooms, inInclusiveRange(band.minRooms, band.maxRooms));
-    expect(await _stepperValue(tester, 'stepper-rooms', 'Rooms'), rooms);
+    expect(_stepperValue('Rooms'), rooms);
+    _expectMeta(tester);
   }
 
-  // Every size cell: summary, caption and room clamp follow it.
+  // Every size cell: meta, caption and room clamp follow it.
   for (final size in DungeonSize.values) {
     await _tapLabel(tester, SizePicker.semanticLabelFor(size, rules));
     final p = _params(tester);
     final b = rules.band(size);
     expect(p.size, size);
     expect(p.rooms, inInclusiveRange(b.minRooms, b.stepperMaxRooms));
-    expect(await _meta(tester), contains(size.label));
-    final caption = find.byKey(const ValueKey('size-caption'));
-    await _reveal(tester, caption);
-    expect(tester.widget<Text>(caption).data,
+    _expectMeta(tester);
+    expect(tester.widget<Text>(find.byKey(const ValueKey('size-caption'))).data,
         '${size.label} · ${b.roomsLabel} rooms · ${b.itemsLabel} items');
   }
 
-  // Every danger pill: summary and blurb follow it.
+  // Every danger pill: meta and blurb follow it.
   for (final danger in Danger.values) {
     await _tap(tester, find.byKey(ValueKey('danger-${danger.name}')));
     expect(_params(tester).danger, danger);
-    expect(await _meta(tester), contains(danger.label));
-    final blurb = find.byKey(const ValueKey('danger-blurb'));
-    await _reveal(tester, blurb);
-    expect(tester.widget<Text>(blurb).data, danger.blurb);
+    _expectMeta(tester);
+    expect(tester.widget<Text>(find.byKey(const ValueKey('danger-blurb'))).data,
+        danger.blurb);
   }
 
-  // Modifiers. With a fighting danger, No combat is disabled and ignores
-  // taps; Dead end and Boss flip.
+  // Modifiers leave the meta line alone. With a fighting danger No combat
+  // is disabled; Dead end flips.
   await _tap(tester, find.byKey(const ValueKey('danger-horde')));
   final noCombatRow = find.byKey(const ValueKey('modifier-no-combat'));
-  await _reveal(tester, noCombatRow);
+  await _show(tester, noCombatRow);
   expect(_enabled('No combat'), isFalse);
-  expect(find.textContaining('Puzzle or Traps only'), findsOneWidget);
   await tester.tap(noCombatRow, warnIfMissed: false);
   await tester.pumpAndSettle();
   expect(_params(tester).noCombatApplies, isFalse);
-  expect(_toggled('No combat'), isFalse);
-
+  final metaBeforeModifier = _meta(tester);
   await _toggle(tester, 'modifier-dead-end', 'Dead end');
   expect(_params(tester).deadEnd, isTrue);
+  expect(_meta(tester), metaBeforeModifier);
   await _toggle(tester, 'modifier-dead-end', 'Dead end');
   expect(_params(tester).deadEnd, isFalse);
-  await _toggle(tester, 'modifier-boss', 'Boss in ending room');
-  await _toggle(tester, 'modifier-boss', 'Boss in ending room');
 
   // Puzzle allows No combat; while it is on, Boss is off and disabled.
   await _tap(tester, find.byKey(const ValueKey('danger-puzzle')));
-  await _reveal(tester, noCombatRow);
   expect(_enabled('No combat'), isTrue);
   await _toggle(tester, 'modifier-no-combat', 'No combat');
-  expect(_params(tester).noCombatApplies, isTrue);
   expect(_enabled('Boss in ending room'), isFalse);
   expect(_toggled('Boss in ending room'), isFalse);
-  expect(find.text('Off while No combat is on'), findsOneWidget);
-  final bossBefore = _params(tester).boss;
-  await tester.tap(find.byKey(const ValueKey('modifier-boss')),
-      warnIfMissed: false);
-  await tester.pumpAndSettle();
-  expect(_params(tester).boss, bossBefore);
   await _toggle(tester, 'modifier-no-combat', 'No combat');
   expect(_enabled('Boss in ending room'), isTrue);
-  expect(_toggled('Boss in ending room'), _params(tester).bossApplies);
+  _expectMeta(tester);
 
-  // Grid: we are at Gargantuan, so a 10×10 grid is crowded and the callout
-  // offers the suggested size. Out-of-range input changes nothing.
-  final width = find.byKey(const ValueKey('grid-width'));
-  final height = find.byKey(const ValueKey('grid-height'));
-  await _reveal(tester, width);
-  await tester.enterText(width, '5');
-  await tester.pumpAndSettle();
-  expect(_params(tester).gridWidth, start.gridWidth);
-  await tester.enterText(width, '10');
-  await tester.pumpAndSettle();
-  await tester.enterText(height, '10');
-  await tester.pumpAndSettle();
-  expect(_params(tester).gridWidth, 10);
-  expect(_params(tester).gridHeight, 10);
-  expect(await _meta(tester), contains('10×10'));
+  // Grid width: out-of-range input changes nothing, 30 applies. We are at
+  // Gargantuan, so a 10×10 grid is crowded and the callout fixes it.
+  final gridBefore = _params(tester).gridWidth;
+  await _enterGrid(tester, 'grid-width', '5');
+  expect(_params(tester).gridWidth, gridBefore);
+  await _enterGrid(tester, 'grid-width', '30');
+  expect(_params(tester).gridWidth, 30);
+  _expectMeta(tester);
+  await _enterGrid(tester, 'grid-width', '10');
+  await _enterGrid(tester, 'grid-height', '10');
+  _expectMeta(tester);
   final layout = _session(tester).dungeon.layout;
   expect(layout.crowded, isTrue);
   final suggested = suggestedGridSize(layout.requestedRooms);
-  final message = find.text('Only ${layout.placedRooms} of '
-      '${layout.requestedRooms} rooms fit on this grid.');
-  await _reveal(tester, message);
-  expect(message, findsOneWidget);
   await _tap(tester, find.text('Use $suggested×$suggested'));
   expect(_params(tester).gridWidth, suggested);
   expect(_params(tester).gridHeight, suggested);
   expect(find.byKey(const ValueKey('crowded-callout')), findsNothing);
-  await _reveal(tester, width);
-  expect(find.descendant(of: width, matching: find.text('$suggested')),
-      findsOneWidget);
-  tester.binding.focusManager.primaryFocus?.unfocus();
+  _expectMeta(tester);
+  _unfocus(tester);
   await tester.pumpAndSettle();
 
-  // Back to a Medium dungeon on a grid that fits a phone-width map, so every
-  // room is on screen.
+  // Back to the default Large 25×25 dungeon shape.
   await _tapLabel(
-      tester, SizePicker.semanticLabelFor(DungeonSize.medium, rules));
-  await _reveal(tester, width);
-  await tester.enterText(width, '20');
-  await tester.enterText(height, '20');
+      tester, SizePicker.semanticLabelFor(DungeonSize.large, rules));
+  await _enterGrid(tester, 'grid-width', '25');
+  await _enterGrid(tester, 'grid-height', '25');
+  _unfocus(tester);
   await tester.pumpAndSettle();
-  tester.binding.focusManager.primaryFocus?.unfocus();
-  await tester.pumpAndSettle();
-  expect(_params(tester).gridWidth, 20);
+  _expectMeta(tester);
 
-  // Tapping a room's semantics node selects it and opens its detail.
-  await _toTop(tester);
-  final roomNode =
-      find.semantics.byLabel(RegExp(r'^Room \d+, ')).evaluate().first;
-  final number =
-      int.parse(RegExp(r'^Room (\d+),').firstMatch(roomNode.label)!.group(1)!);
-  tester.semantics.tap(find.semantics.byLabel(roomNode.label));
+  // A pointer tap on a room selects it and opens the Rooms tab with its
+  // card and its row highlighted. Take the room nearest the map's top
+  // left corner, which is on screen at every desktop size.
+  final mapFinder = find.byKey(MapPane.mapKey);
+  await _show(tester, mapFinder);
+  final map = tester.widget<DungeonMap>(mapFinder);
+  final rooms = [..._session(tester).dungeon.layout.rooms]..sort((a, b) =>
+      (a.x + a.y + (a.width + a.height) / 2)
+          .compareTo(b.x + b.y + (b.width + b.height) / 2));
+  final room = rooms.first;
+  final cell = map.cellSize;
+  await tester.tapAt(tester.getTopLeft(mapFinder) +
+      Offset(DungeonMap.gutterLeft + (room.x + room.width / 2) * cell,
+          DungeonMap.gutterTop + (room.y + room.height / 2) * cell));
   await tester.pumpAndSettle();
-  expect(_session(tester).selectedRoom, number);
-  expect(
-      _flags(find.semantics.byLabel(roomNode.label).evaluate().single)
-          .isSelected
-          .toBoolOrNull(),
-      isTrue);
-  final room = _session(tester).dungeon.layout.roomByNumber(number);
-  final dims = find.textContaining('${room.width}×${room.height} sq');
-  await _reveal(tester, dims);
-  expect(dims, findsOneWidget);
+  final n = room.number;
+  expect(_session(tester).selectedRoom, n);
+  expect(_session(tester).inspectorTab, InspectorTab.rooms);
+  expect(find.byKey(ValueKey('room-detail-$n')), findsOneWidget);
+  expect(find.textContaining('${room.width}×${room.height} squares'),
+      findsWidgets);
+  final rowNode = find.semantics
+      .descendant(
+        of: find.semantics.byLabel('Loot and rooms'),
+        matching: find.semantics.byLabel(RegExp('^Room $n, ')),
+      )
+      .evaluate()
+      .single;
+  expect(_flags(rowNode).isSelected.toBoolOrNull(), isTrue);
 
-  // DM notes are stored per room in the session.
-  final notes = find.text('DM notes');
-  await _reveal(tester, notes);
-  expect(notes, findsOneWidget);
-  await tester.enterText(find.bySemanticsLabel(RegExp(r'^DM notes')), 'Ogre');
+  // DM notes are stored per room.
+  final notes = find.bySemanticsLabel(RegExp(r'^DM notes'));
+  await _show(tester, notes);
+  await tester.enterText(notes, 'Ogre');
   await tester.pumpAndSettle();
-  expect(_session(tester).notes[number], 'Ogre');
-  tester.binding.focusManager.primaryFocus?.unfocus();
+  expect(_session(tester).notes[n], 'Ogre');
+  _unfocus(tester);
   await tester.pumpAndSettle();
 
-  // Players view hides the DM details; DM view brings them back.
-  await _tapLabel(tester, 'Players');
+  // Zoom in, out and back to 100%.
+  final zoomIn = find.bySemanticsLabel('Zoom in');
+  final zoomOut = find.bySemanticsLabel('Zoom out');
+  await _tap(tester, zoomIn);
+  expect(find.text('125%'), findsOneWidget);
+  expect(tester.widget<DungeonMap>(mapFinder).cellSize, greaterThan(cell));
+  await _tap(tester, zoomOut);
+  await _tap(tester, zoomOut);
+  expect(find.text('75%'), findsOneWidget);
+  expect(tester.widget<DungeonMap>(mapFinder).cellSize, lessThan(cell));
+  await _tapLabel(tester, 'Reset zoom');
+  expect(find.text('100%'), findsOneWidget);
+  expect(tester.widget<DungeonMap>(mapFinder).cellSize, cell);
+
+  // Players view hides the DM notes; DM view brings them back.
+  await _tap(tester, find.text('Players'));
   expect(_session(tester).view, MapView.players);
   expect(find.text('DM notes'), findsNothing);
-  expect(find.text(MapLegend.dmNote), findsNothing);
-  await _tapLabel(tester, 'DM view');
-  expect(_session(tester).view, MapView.dm);
-  await _reveal(tester, notes);
-  expect(notes, findsOneWidget);
+  await _tap(tester, find.text('DM view'));
+  expect(find.text('DM notes'), findsOneWidget);
 
-  // Closing the room clears the selection.
-  await _tapLabel(tester, 'Close room');
-  expect(_session(tester).selectedRoom, isNull);
-  expect(dims, findsNothing);
-
-  // Reroll keeps the map and seed, and changes the loot nonce.
+  // The Loot tab and its Reroll: same map and seed, a new loot nonce.
+  await _tap(tester, find.text('Loot'));
   final beforeReroll = _params(tester);
-  final metaBeforeReroll = await _meta(tester);
   await _tapLabel(tester, RegExp(r'^Reroll'));
   expect(_params(tester).seed, beforeReroll.seed);
   expect(_params(tester).lootNonce, beforeReroll.lootNonce + 1);
-  expect(await _meta(tester), metaBeforeReroll);
+  _expectMeta(tester);
 
-  // The header dice and the Generate button each roll a new seed, and the
-  // seed chip follows.
-  final seed1 = _params(tester).seed;
-  await tester.tap(find.bySemanticsLabel('Generate'));
-  await tester.pumpAndSettle();
-  final seed2 = _params(tester).seed;
-  expect(seed2, isNot(seed1));
-  expect(_params(tester).lootNonce, 0);
-  await _tapLabel(tester, 'Generate dungeon');
-  final seed3 = _params(tester).seed;
-  expect(seed3, isNot(seed2));
-  await _toTop(tester);
-  expect(
-      find.bySemanticsLabel('Copy seed ${formatSeed(seed3)}'), findsOneWidget);
-
-  // Copy seed puts it on the clipboard and confirms with a snack bar.
+  // Copy seed puts it on the clipboard.
   String? clipboard;
   final messenger = tester.binding.defaultBinaryMessenger;
   messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
@@ -451,9 +439,33 @@ Future<void> exerciseDesktopFlow(WidgetTester tester) async {
   });
   addTearDown(
       () => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
-  await _tapLabel(tester, 'Copy seed ${formatSeed(seed3)}');
-  expect(clipboard, formatSeed(seed3));
+  final seed = _params(tester).seed;
+  await _tapLabel(tester, 'Copy seed ${formatSeed(seed)}');
+  expect(clipboard, formatSeed(seed));
   expect(find.text('Seed copied'), findsOneWidget);
+
+  // Undo steps back one change, Redo returns the identical dungeon.
+  final metaBeforeUndo = _meta(tester);
+  final paramsBeforeUndo = _params(tester);
+  await _tapLabel(tester, 'Undo');
+  expect(_params(tester), isNot(paramsBeforeUndo));
+  _expectMeta(tester);
+  await _tapLabel(tester, 'Redo');
+  expect(_params(tester), paramsBeforeUndo);
+  expect(_meta(tester), metaBeforeUndo);
+  expect(
+      find.bySemanticsLabel('Copy seed ${formatSeed(seed)}'), findsOneWidget);
+
+  // Generate rolls a new seed, keeps the settings and clears the selection.
+  await _tapLabel(tester, 'Generate dungeon');
+  final generated = _params(tester);
+  expect(generated.seed, isNot(seed));
+  expect(generated.copyWith(seed: seed, lootNonce: paramsBeforeUndo.lootNonce),
+      paramsBeforeUndo);
+  expect(_session(tester).selectedRoom, isNull);
+  _expectMeta(tester);
+  expect(find.bySemanticsLabel('Copy seed ${formatSeed(generated.seed)}'),
+      findsOneWidget);
 
   expect(tester.takeException(), isNull);
   semantics.dispose();
