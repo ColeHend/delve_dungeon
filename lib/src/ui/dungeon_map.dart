@@ -121,10 +121,6 @@ class DungeonMapPainter extends CustomPainter {
   /// Top-left corner of the map inside the canvas (room for coordinates).
   final Offset offset;
 
-  static const _pinOutline = Color(0xFF0F1E33);
-  static const _coordinateColor = Color(0xFF7C879D);
-  static const _selectionGlow = Color(0x47E2A84B);
-
   @override
   void paint(Canvas canvas, Size size) {
     final s = cellSize;
@@ -148,7 +144,8 @@ class DungeonMapPainter extends CustomPainter {
       final end = layout.endingRoom;
       _paintSkull(
         canvas,
-        Offset((end.x + end.width / 2) * s - 7, (end.y + end.height / 2) * s + 11),
+        Offset(
+            (end.x + end.width / 2) * s - 7, (end.y + end.height / 2) * s + 11),
         14,
       );
     }
@@ -173,8 +170,8 @@ class DungeonMapPainter extends CustomPainter {
         final top = y * s;
         if (isFloor) {
           final inSelection = selected != null && v == selected.index;
-          canvas.drawRect(
-              Rect.fromLTWH(left, top, s, s), inSelection ? selectedFloor : floor);
+          canvas.drawRect(Rect.fromLTWH(left, top, s, s),
+              inSelection ? selectedFloor : floor);
         }
         final line = isFloor ? floorGrid : rockGrid;
         canvas.drawRect(Rect.fromLTWH(left + s - 1, top, 1, s), line);
@@ -251,7 +248,8 @@ class DungeonMapPainter extends CustomPainter {
       ..color = DelveColors.trap
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.5;
-    final style = _label(math.max(7.0, (s * 0.4).roundToDouble()), DelveColors.trap);
+    final style =
+        _label(math.max(7.0, (s * 0.4).roundToDouble()), DelveColors.trap);
     for (final t in layout.traps) {
       final center = Offset((t.x + 0.5) * s, (t.y + 0.5) * s);
       final rect = Rect.fromCenter(center: center, width: side, height: side);
@@ -274,7 +272,7 @@ class DungeonMapPainter extends CustomPainter {
     canvas.drawRRect(
       RRect.fromRectAndRadius(rect.inflate(2), const Radius.circular(6)),
       Paint()
-        ..color = _selectionGlow
+        ..color = DelveColors.selectionGlow
         ..style = PaintingStyle.stroke
         ..strokeWidth = 4,
     );
@@ -302,7 +300,8 @@ class DungeonMapPainter extends CustomPainter {
       );
       final side =
           math.max(7.0, (s * 0.4).roundToDouble()) + (item.isTopPrize ? 2 : 0);
-      _paintDiamond(canvas, center, side, item.rarity.color, ring: item.isTopPrize);
+      _paintDiamond(canvas, center, side, item.rarity.color,
+          ring: item.isTopPrize);
     }
   }
 
@@ -311,7 +310,8 @@ class DungeonMapPainter extends CustomPainter {
     canvas.save();
     canvas.translate(center.dx, center.dy);
     canvas.rotate(math.pi / 4);
-    final rect = Rect.fromCenter(center: Offset.zero, width: side, height: side);
+    final rect =
+        Rect.fromCenter(center: Offset.zero, width: side, height: side);
     if (ring) {
       canvas.drawRect(rect.inflate(3.5), Paint()..color = color);
       canvas.drawRect(rect.inflate(2), Paint()..color = palette.paper);
@@ -320,7 +320,7 @@ class DungeonMapPainter extends CustomPainter {
     canvas.drawRect(
       rect.deflate(0.75),
       Paint()
-        ..color = _pinOutline
+        ..color = DelveColors.pinOutline
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.5,
     );
@@ -337,8 +337,8 @@ class DungeonMapPainter extends CustomPainter {
       final painter = TextPainter(
         text: TextSpan(
           text: '${room.number}',
-          style: _label(big ? 12 : 10,
-              isSelected ? DelveColors.onPrimary : palette.wall),
+          style: _label(
+              big ? 12 : 10, isSelected ? DelveColors.onPrimary : palette.wall),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
@@ -355,8 +355,10 @@ class DungeonMapPainter extends CustomPainter {
         RRect.fromRectAndRadius(pill, const Radius.circular(4)),
         Paint()..color = isSelected ? DelveColors.primary : palette.paper,
       );
-      painter.paint(canvas,
-          Offset(center.dx - painter.width / 2, center.dy - painter.height / 2));
+      painter.paint(
+          canvas,
+          Offset(
+              center.dx - painter.width / 2, center.dy - painter.height / 2));
       painter.dispose();
     }
   }
@@ -370,7 +372,8 @@ class DungeonMapPainter extends CustomPainter {
     final c = Offset(topLeft.dx + size / 2, topLeft.dy + size * 0.42);
     canvas.drawCircle(c, size * 0.34, stroke);
     canvas.drawRect(
-      Rect.fromLTWH(c.dx - size * 0.2, c.dy + size * 0.3, size * 0.4, size * 0.22),
+      Rect.fromLTWH(
+          c.dx - size * 0.2, c.dy + size * 0.3, size * 0.4, size * 0.22),
       stroke,
     );
     canvas.drawCircle(Offset(c.dx - size * 0.13, c.dy), size * 0.08, fill);
@@ -380,7 +383,8 @@ class DungeonMapPainter extends CustomPainter {
   void _paintCoordinates(Canvas canvas) {
     final s = cellSize;
     final every = s >= 14 ? 1 : 5;
-    final style = DelveText.mono(s >= 20 ? 11 : 10, color: _coordinateColor);
+    final style =
+        DelveText.mono(s >= 20 ? 11 : 10, color: DelveColors.coordinate);
     for (var i = 0; i < layout.width; i++) {
       if (i % every != 0 && i != layout.width - 1) continue;
       _text(canvas, columnLabel(i), style,
@@ -403,8 +407,10 @@ class DungeonMapPainter extends CustomPainter {
       text: TextSpan(text: text, style: style),
       textDirection: TextDirection.ltr,
     )..layout();
-    painter.paint(canvas,
-        Offset(anchor.dx - painter.width * alignX, anchor.dy - painter.height / 2));
+    painter.paint(
+        canvas,
+        Offset(anchor.dx - painter.width * alignX,
+            anchor.dy - painter.height / 2));
     painter.dispose();
   }
 

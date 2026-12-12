@@ -22,6 +22,15 @@ class DungeonParams {
     this.lootNonce = 0,
   });
 
+  /// Smallest grid side the generator panel accepts, in squares.
+  static const int minGrid = 10;
+
+  /// Largest grid side the generator panel accepts, in squares.
+  static const int maxGrid = 60;
+
+  /// Pulls a grid side into [minGrid]..[maxGrid].
+  static int clampGrid(int value) => value.clamp(minGrid, maxGrid);
+
   final int cr;
   final DungeonSize size;
 
@@ -47,6 +56,31 @@ class DungeonParams {
 
   /// A boss means a fight, so it can't stack with No combat.
   bool get bossApplies => boss && !noCombatApplies;
+
+  /// Whether the map shows the boss skull on the ending room. A dead end
+  /// has no boss lair on the map even though a boss still counts for loot,
+  /// so this is narrower than [bossApplies].
+  bool get showsBossMarker => bossApplies && !deadEnd;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DungeonParams &&
+          cr == other.cr &&
+          size == other.size &&
+          rooms == other.rooms &&
+          danger == other.danger &&
+          boss == other.boss &&
+          noCombat == other.noCombat &&
+          deadEnd == other.deadEnd &&
+          gridWidth == other.gridWidth &&
+          gridHeight == other.gridHeight &&
+          seed == other.seed &&
+          lootNonce == other.lootNonce;
+
+  @override
+  int get hashCode => Object.hash(cr, size, rooms, danger, boss, noCombat,
+      deadEnd, gridWidth, gridHeight, seed, lootNonce);
 
   DungeonParams copyWith({
     int? cr,
@@ -107,16 +141,16 @@ class DungeonParams {
 
     return DungeonParams(
       cr: readInt('cr', d.cr),
-      size: DungeonSize.values.firstWhere((s) => s.name == json['size'],
-          orElse: () => d.size),
+      size: DungeonSize.values
+          .firstWhere((s) => s.name == json['size'], orElse: () => d.size),
       rooms: readInt('rooms', d.rooms),
-      danger: Danger.values.firstWhere((x) => x.name == json['danger'],
-          orElse: () => d.danger),
+      danger: Danger.values
+          .firstWhere((x) => x.name == json['danger'], orElse: () => d.danger),
       boss: readBool('boss', d.boss),
       noCombat: readBool('noCombat', d.noCombat),
       deadEnd: readBool('deadEnd', d.deadEnd),
-      gridWidth: readInt('gridWidth', d.gridWidth),
-      gridHeight: readInt('gridHeight', d.gridHeight),
+      gridWidth: clampGrid(readInt('gridWidth', d.gridWidth)),
+      gridHeight: clampGrid(readInt('gridHeight', d.gridHeight)),
       seed: readInt('seed', d.seed),
       lootNonce: readInt('lootNonce', d.lootNonce),
     );
@@ -141,6 +175,10 @@ class Dungeon {
   String get summary => 'CR ${params.cr} · ${params.size.label} · '
       '${layout.placedRooms} rooms · ${params.danger.label}';
 
+  /// [summary] plus the grid: "CR 6 · Large · 8 rooms · Horde · 25×25 (125×125 ft)"
+  String get meta => '$summary · ${layout.width}×${layout.height} '
+      '(${layout.width * 5}×${layout.height * 5} ft)';
+
   /// The room's label for lists and sheets. The ending room reads as
   /// Boss lair, Dead end or Final vault depending on the modifiers.
   String roomLabel(Room room) {
@@ -153,7 +191,8 @@ class Dungeon {
 
 /// Builds dungeons with one set of house rules.
 class DungeonGenerator {
-  DungeonGenerator({HouseRules? rules, this.layoutGenerator = const LayoutGenerator()})
+  DungeonGenerator(
+      {HouseRules? rules, this.layoutGenerator = const LayoutGenerator()})
       : rules = rules ?? HouseRules.defaults();
 
   final HouseRules rules;
@@ -204,6 +243,11 @@ class DungeonGenerator {
     );
   }
 
+  /// The loot [generate] would roll for [params], assuming all
+  /// [DungeonParams.rooms] fit on the map. Lets the UI show the loot score
+  /// and top rarity live without building a layout.
+  LootResult previewLoot(DungeonParams params) => _loot(params, params.rooms);
+
   LootResult _loot(DungeonParams p, int roomCount) =>
       LootCalculator(rules).calculate(
         cr: p.cr,
@@ -223,8 +267,8 @@ class DungeonGenerator {
 
 /// The smallest square grid likely to fit [requestedRooms], for the
 /// "only 12 of 18 rooms fit" warning.
-int suggestedGridSize(int requestedRooms) => math.min(
-    60, math.max(30, (math.sqrt(requestedRooms * 55) / 5).ceil() * 5));
+int suggestedGridSize(int requestedRooms) =>
+    math.min(60, math.max(30, (math.sqrt(requestedRooms * 55) / 5).ceil() * 5));
 
 /// Column letters for map edges: A..Z, then AA, AB...
 String columnLabel(int index) {

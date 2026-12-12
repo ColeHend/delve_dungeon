@@ -57,7 +57,8 @@ class ScoreBand {
   final int minScore;
   final Rarity rarity;
 
-  Map<String, Object?> toJson() => {'minScore': minScore, 'rarity': rarity.name};
+  Map<String, Object?> toJson() =>
+      {'minScore': minScore, 'rarity': rarity.name};
 
   factory ScoreBand.fromJson(Map<String, Object?> json) => ScoreBand(
         _int(json['minScore'], 2),
@@ -217,6 +218,45 @@ class HouseRules {
     return null;
   }
 
+  /// "CR 1–4" style label like [capRuleLabel], but a CR past the last cap
+  /// row reads "CR 11+" instead of null (design: "CR 11+ has no rarity cap").
+  String capRuleLabelOrOpen(int cr) {
+    final label = capRuleLabel(cr);
+    if (label != null) return label;
+    final lastMax = caps.isEmpty
+        ? 0
+        : caps.map((c) => c.maxCr).reduce((a, b) => a > b ? a : b);
+    return 'CR ${lastMax + 1}+';
+  }
+
+  /// One entry per score band, lowest first. Each band runs up to the next
+  /// band's minimum minus one; the last runs up to [ceiling].
+  List<LadderBand> scoreLadder({int ceiling = 32}) {
+    final sorted = [...scoreBands]
+      ..sort((a, b) => a.minScore.compareTo(b.minScore));
+    final bands = <LadderBand>[];
+    for (var i = 0; i < sorted.length; i++) {
+      final min = sorted[i].minScore;
+      final next = i + 1 < sorted.length ? sorted[i + 1].minScore - 1 : ceiling;
+      // Rules being edited can hold two bands with the same minimum, or a
+      // minimum above the ceiling; keep every band at least one score wide.
+      bands.add(LadderBand(
+          rarity: sorted[i].rarity, min: min, max: next < min ? min : next));
+    }
+    return bands;
+  }
+
+  /// Where a score sits along the ladder, 0 to 1, centred on its square.
+  /// ladderPosition(9) is about 0.2419 with the defaults.
+  /// Returns 0 when there are no score bands.
+  double ladderPosition(int score, {int ceiling = 32}) {
+    final ladder = scoreLadder(ceiling: ceiling);
+    if (ladder.isEmpty || ceiling < ladder.first.min) return 0;
+    final first = ladder.first.min;
+    final clamped = score < first ? first : (score > ceiling ? ceiling : score);
+    return (clamped - first + 0.5) / (ceiling - first + 1);
+  }
+
   HouseRules copyWith({
     Map<DungeonSize, SizeBand>? sizes,
     List<ScoreBand>? scoreBands,
@@ -321,11 +361,33 @@ class HouseRules {
   }
 }
 
-int _int(Object? value, int fallback) => value is num ? value.toInt() : fallback;
+int _int(Object? value, int fallback) =>
+    value is num ? value.toInt() : fallback;
 
 Rarity _rarity(Object? value, Rarity fallback) {
   for (final r in Rarity.values) {
     if (r.name == value) return r;
   }
   return fallback;
+}
+
+/// One rung of [HouseRules.scoreLadder]: scores [min]..[max] give [rarity].
+class LadderBand {
+  const LadderBand(
+      {required this.rarity, required this.min, required this.max});
+
+  /// Top prize rarity for scores in this band.
+  final Rarity rarity;
+
+  /// Lowest score in the band.
+  final int min;
+
+  /// Highest score in the band; for the last band, the ladder's ceiling.
+  final int max;
+
+  /// How many scores the band covers.
+  int get width => max - min + 1;
+
+  @override
+  String toString() => 'LadderBand(${rarity.name}, $min-$max)';
 }

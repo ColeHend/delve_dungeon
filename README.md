@@ -226,14 +226,20 @@ flutter test integration_test -d <android device id>     # see `flutter devices`
 
 ## Fonts
 
-The theme loads Fraunces, Inter and JetBrains Mono through `google_fonts`. The
-five static files it needs are bundled in `assets/google_fonts/` (see the
+Interface text uses Inter and numbers use JetBrains Mono, both through
+`google_fonts`. The eight static files the package uses (Inter 400 to 700,
+JetBrains Mono 400 to 700) are bundled in `assets/google_fonts/` (see the
 README there), so nothing is downloaded at runtime and a release Android build
 needs no INTERNET permission. Set `GoogleFonts.config.allowRuntimeFetching =
 false` in your app (the example does) so a weight that is not bundled logs an
-error instead of quietly going to the network. Tests load the fonts up front
-with `test/support/fonts.dart`.
+error instead of quietly going to the network.
 
-The design's Fraunces uses its SOFT axis at 100; `google_fonts` serves fixed
-instances, so for that look bundle the variable Fraunces font as an asset and
-set `fontVariations: [FontVariation('SOFT', 100)]`.
+Names and titles use the variable Fraunces font, bundled in `assets/fonts/`
+and declared as the package font family `DelveFraunces` (an app sees it as
+`packages/delve_dungeon/DelveFraunces`). `DelveText.display` sets its axes the
+way the design does: `SOFT` 100, `wght` from the weight, and `opsz` equal to the
+font size, which browsers apply on their own and Flutter does not.
+
+Tests load every font up front with `test/support/fonts.dart`: the
+`google_fonts` styles from the bundled files and the variable Fraunces through a
+`FontLoader`. It works from the package root and from `example/`.

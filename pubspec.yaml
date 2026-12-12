@@ -21,3 +21,10 @@ flutter:
   assets:
     # Static fonts google_fonts finds by file name. See assets/google_fonts/README.md.
     - assets/google_fonts/
+
+  fonts:
+    # Variable Fraunces for the design's SOFT 100 display type (DelveText.display).
+    # See assets/fonts/README.md. Apps reach it as packages/delve_dungeon/DelveFraunces.
+    - family: DelveFraunces
+      fonts:
+        - asset: assets/fonts/Fraunces-Variable.ttf

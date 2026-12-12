@@ -127,6 +127,17 @@ class Room {
   String toString() => 'Room($number, ${kind.name}, $x,$y ${width}x$height)';
 }
 
+/// A side of a room.
+enum Side {
+  north('north'),
+  east('east'),
+  south('south'),
+  west('west');
+
+  const Side(this.label);
+  final String label;
+}
+
 /// Where a corridor crosses into a room.
 ///
 /// Coordinates are grid lines, not cells. A vertical opening sits on the line
@@ -155,6 +166,22 @@ class Opening {
   final DoorType type;
 
   String get key => edgeKey(x, y, vertical);
+
+  /// Which wall of [room] this opening is on.
+  ///
+  /// The opening sits on a grid line between two cells. A vertical one on
+  /// X = x lies on the room's west wall when x == room.x (the room is the
+  /// cell to its right), otherwise on its east wall (x == room.x + width).
+  /// A horizontal one on Y = y lies on the north wall when y == room.y,
+  /// otherwise the south wall. The layout generator picks the room cell on
+  /// the right/lower side first, which matches this rule.
+  ///
+  /// Only meaningful for an opening on [room]'s walls, such as one from
+  /// [DungeonLayout.openingsFor]; any other opening reads as east or south.
+  Side sideOf(Room room) {
+    if (vertical) return x == room.x ? Side.west : Side.east;
+    return y == room.y ? Side.north : Side.south;
+  }
 
   static String edgeKey(int x, int y, bool vertical) =>
       vertical ? '$x,$y,v' : '$x,$y,h';
@@ -246,6 +273,16 @@ class DungeonLayout {
 
   /// The deepest room from the entrance, numbered last.
   Room get endingRoom => roomByNumber(rooms.length);
+
+  /// Openings on [room]'s walls: those with a cell of the room on either
+  /// side of the grid line.
+  List<Opening> openingsFor(Room room) => [
+        for (final o in openings.values)
+          if (room.contains(o.x, o.y) ||
+              room.contains(
+                  o.vertical ? o.x - 1 : o.x, o.vertical ? o.y : o.y - 1))
+            o,
+      ];
 
   /// Rooms sorted by number, for lists.
   List<Room> get roomsByNumber =>

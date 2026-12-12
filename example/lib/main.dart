@@ -64,8 +64,8 @@ class _GeneratorScreenState extends State<GeneratorScreen> {
             icon: Icon(_view == MapView.dm
                 ? Icons.visibility_outlined
                 : Icons.visibility_off_outlined),
-            onPressed: () => setState(() => _view =
-                _view == MapView.dm ? MapView.players : MapView.dm),
+            onPressed: () => setState(() =>
+                _view = _view == MapView.dm ? MapView.players : MapView.dm),
           ),
           IconButton(
             tooltip: 'Generate',
@@ -83,7 +83,8 @@ class _GeneratorScreenState extends State<GeneratorScreen> {
           padding: const EdgeInsets.all(16),
           children: [
             Text('${d.summary} · seed ${formatSeed(_params.seed)}',
-                style: DelveText.mono(12.5, color: DelveColors.onSurfaceVariant)),
+                style:
+                    DelveText.mono(12.5, color: DelveColors.onSurfaceVariant)),
             const SizedBox(height: 12),
             Center(
               child: DungeonMap(
@@ -92,7 +93,7 @@ class _GeneratorScreenState extends State<GeneratorScreen> {
                 view: _view,
                 selectedRoom: _selected,
                 loot: d.loot.items,
-                showBossMarker: _params.bossApplies,
+                showBossMarker: _params.showsBossMarker,
                 showCoordinates: true,
                 onRoomTap: (room) => setState(() => _selected = room.number),
               ),
@@ -218,8 +219,7 @@ class _Settings extends StatelessWidget {
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Dead end'),
-          subtitle: Text(
-              'No top prize, gold ×${rules.deadEndGoldMultiplier}'),
+          subtitle: Text('No top prize, gold ×${rules.deadEndGoldMultiplier}'),
           value: params.deadEnd,
           onChanged: (v) => onChanged(params.copyWith(deadEnd: v)),
         ),
@@ -294,9 +294,11 @@ class _LootCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   loot.terms
-                      .map((t) => '${t.label} ${t == loot.terms.first ? '' : '+'}${t.value}')
+                      .map((t) =>
+                          '${t.label} ${t == loot.terms.first ? '' : '+'}${t.value}')
                       .join('   '),
-                  style: DelveText.mono(13, color: DelveColors.onSurfaceVariant),
+                  style:
+                      DelveText.mono(13, color: DelveColors.onSurfaceVariant),
                 ),
               ),
             ]),
@@ -311,7 +313,8 @@ class _LootCard extends StatelessWidget {
             ),
             Text(capNote,
                 style: TextStyle(
-                    color: loot.capped ? DelveColors.primary : DelveColors.muted,
+                    color:
+                        loot.capped ? DelveColors.primary : DelveColors.muted,
                     fontSize: 12)),
             const Divider(height: 24),
             Row(children: [
@@ -331,20 +334,23 @@ class _LootCard extends StatelessWidget {
                 contentPadding: EdgeInsets.zero,
                 leading: Transform.rotate(
                   angle: math.pi / 4,
-                  child: Container(width: 10, height: 10, color: item.rarity.color),
+                  child: Container(
+                      width: 10, height: 10, color: item.rarity.color),
                 ),
                 title: Text(item.name),
                 subtitle: Text(
                   '${item.rarity.label}${item.isTopPrize ? ' · top prize' : ''}',
                   style: TextStyle(color: item.rarity.color),
                 ),
-                trailing: Text('R${item.roomNumber}', style: DelveText.mono(12)),
+                trailing:
+                    Text('R${item.roomNumber}', style: DelveText.mono(12)),
               ),
             const Divider(height: 24),
             Row(children: [
               Expanded(
                 child: Text(loot.goldFormula,
-                    style: DelveText.mono(12, color: DelveColors.onSurfaceVariant)),
+                    style: DelveText.mono(12,
+                        color: DelveColors.onSurfaceVariant)),
               ),
               Text(formatGp(loot.gold),
                   style: DelveText.mono(24,
