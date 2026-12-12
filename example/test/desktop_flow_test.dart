@@ -8,6 +8,7 @@ import 'package:delve_dungeon_example/desktop/top_bar.dart';
 import 'package:delve_dungeon_example/main.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -322,17 +323,24 @@ void main() {
     expect(_position(tester, EditorScreen.panelScrollKey).maxScrollExtent, 0);
   });
 
-  testWidgets('text scale 1.3: stepper labels stay on one line',
+  testWidgets('text scale 1.3: stepper labels and values are not clipped',
       (tester) async {
     tester.platformDispatcher.textScaleFactorTestValue = 1.3;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    await _pump(tester, const Size(1280, 800));
+    final s = await _pump(tester, const Size(1280, 800));
     final label = find.text('Challenge rating');
     expect(label, findsOneWidget);
-    // The 24 px row clips silently, so measure what the text wants: one
-    // line fits, a wrapped second line would not.
-    final para = tester.renderObject<RenderBox>(label);
-    expect(para.getMaxIntrinsicHeight(para.size.width), lessThanOrEqualTo(24));
+    // The label wraps rather than being cut, and its row grows to hold it.
+    final para = tester.renderObject<RenderParagraph>(label);
+    expect(para.didExceedMaxLines, isFalse);
+    expect(para.getMaxIntrinsicHeight(para.size.width),
+        lessThanOrEqualTo(para.size.height + 0.5));
+    // The value box grows with the number.
+    final value = tester.renderObject<RenderParagraph>(find.descendant(
+        of: find.byKey(const ValueKey('stepper-cr')),
+        matching: find.text('${s.params.cr}')));
+    expect(value.getMaxIntrinsicHeight(double.infinity),
+        lessThanOrEqualTo(value.size.height + 0.5));
     expect(tester.takeException(), isNull);
   });
 }

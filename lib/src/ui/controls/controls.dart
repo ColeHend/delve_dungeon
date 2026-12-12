@@ -3,6 +3,7 @@
 library;
 
 export '../delve_icons.dart';
+export 'announce.dart';
 export 'buttons.dart';
 export 'callout.dart';
 export 'focus_ring.dart';

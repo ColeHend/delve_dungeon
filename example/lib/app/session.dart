@@ -337,3 +337,12 @@ class DungeonScope extends InheritedNotifier<DungeonSession> {
   static DungeonSession read(BuildContext context) =>
       context.getInheritedWidgetOfExactType<DungeonScope>()!.notifier!;
 }
+
+/// The size caption ("Large · 6–10 rooms · 5–7 items") as a screen reader
+/// should say it: "Large, 6 to 10 rooms, 5 to 7 items" ("15 to 20 or more
+/// rooms" for Gargantuan). A dash is read as "minus" and a dot as "dot".
+String sizeCaptionSpoken(DungeonSize size, SizeBand band) {
+  final more = band.stepperMaxRooms > band.maxRooms ? ' or more' : '';
+  return '${size.label}, ${band.minRooms} to ${band.maxRooms}$more rooms, '
+      '${band.minItems} to ${band.maxItems} items';
+}

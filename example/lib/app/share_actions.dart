@@ -133,8 +133,9 @@ class RulesDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final navigator = Navigator.of(context);
+    // Scrolls when taller than the window (large text, phone landscape).
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
@@ -181,14 +182,12 @@ class RulesDialog extends StatelessWidget {
                           label: 'Keep mine',
                           onPressed: () => navigator.pop(false),
                         ),
-                        FocusScope(
+                        DelvePrimaryButton(
+                          key: const ValueKey('rules-use-theirs'),
                           autofocus: true,
-                          child: DelvePrimaryButton(
-                            key: const ValueKey('rules-use-theirs'),
-                            label: 'Use its rules',
-                            compact: true,
-                            onPressed: () => navigator.pop(true),
-                          ),
+                          label: 'Use its rules',
+                          compact: true,
+                          onPressed: () => navigator.pop(true),
                         ),
                       ],
                     ),

@@ -50,6 +50,7 @@ class DelveIconButton extends StatelessWidget {
     this.size = DelveIconButtonSize.auto,
     this.color,
     this.semanticLabel,
+    this.semanticHint,
     this.selectable = false,
   });
 
@@ -61,6 +62,10 @@ class DelveIconButton extends StatelessWidget {
   final DelveIconButtonSize size;
   final Color? color;
   final String? semanticLabel;
+
+  /// Read after the name, e.g. why a disabled tool is unavailable (its
+  /// tooltip is not read, so the reason goes here too).
+  final String? semanticHint;
   final bool selectable;
 
   /// Resolves [DelveIconButtonSize.auto] against the ambient density.
@@ -93,6 +98,7 @@ class DelveIconButton extends StatelessWidget {
         onTap: onPressed,
         tooltip: tooltip,
         semanticLabel: semanticLabel ?? tooltip,
+        semanticHint: semanticHint,
         selected: selectable || selected ? selected : null,
         focusRadius: radius,
         builder: (context, state) => AnimatedContainer(

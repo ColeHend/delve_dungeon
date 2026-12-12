@@ -12,9 +12,10 @@ Widget _labelWithIcon({
   required double iconSize,
   required Color color,
   required TextStyle style,
+  int maxLines = 1,
 }) {
-  final text =
-      Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
+  final text = Text(label,
+      maxLines: maxLines, overflow: TextOverflow.ellipsis, style: style);
   if (icon == null) return text;
   return Row(
     mainAxisSize: MainAxisSize.min,
@@ -36,21 +37,27 @@ Widget _labelWithIcon({
 /// 13/700 with padding 0 16 (Save rules). Icon 20 px, gap 10. Hover and
 /// press lighten to #F2C67D. The non-compact button fills the parent's
 /// width when that width is bounded. Disabled at opacity .45.
+///
+/// The heights are minimums: at large text sizes the button grows, and
+/// the non-compact label wraps to a second line rather than losing words.
 class DelvePrimaryButton extends StatelessWidget {
   /// A brass button labelled [label], with an optional leading [icon]
-  /// (usually a [DelveIcon]; it is sized and colored for you).
+  /// (usually a [DelveIcon]; it is sized and colored for you). [autofocus]
+  /// gives it keyboard focus when its route opens (a dialog's default).
   const DelvePrimaryButton({
     super.key,
     required this.label,
     this.icon,
     this.onPressed,
     this.compact = false,
+    this.autofocus = false,
   });
 
   final String label;
   final Widget? icon;
   final VoidCallback? onPressed;
   final bool compact;
+  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
@@ -62,11 +69,15 @@ class DelvePrimaryButton extends StatelessWidget {
       enabled: onPressed != null,
       child: DelveTapTarget(
         onTap: onPressed,
+        autofocus: autofocus,
+        // The brass fill lightens on hover itself.
+        hoverOverlay: false,
         focusRadius: r,
         builder: (context, state) => AnimatedContainer(
           duration: const Duration(milliseconds: 120),
-          height: h,
-          padding: EdgeInsets.symmetric(horizontal: compact ? 16 : 20),
+          constraints: BoxConstraints(minHeight: h),
+          padding:
+              EdgeInsets.symmetric(horizontal: compact ? 16 : 20, vertical: 4),
           decoration: BoxDecoration(
             color: state.hovered || state.pressed
                 ? DelveColors.primaryHover
@@ -75,11 +86,13 @@ class DelvePrimaryButton extends StatelessWidget {
           ),
           child: Center(
               widthFactor: 1,
+              heightFactor: 1,
               child: _labelWithIcon(
                 label: label,
                 icon: icon,
                 gap: 10,
                 iconSize: 20,
+                maxLines: compact ? 1 : 2,
                 color: DelveColors.onPrimary,
                 style: kitInter(fs,
                     weight: FontWeight.w700, color: DelveColors.onPrimary),
@@ -104,18 +117,24 @@ class DelvePrimaryButton extends StatelessWidget {
 /// gap 6. [small]: 30 px r8, padding 0 10, 12/600, 14 px icon.
 class DelveOutlinedButton extends StatelessWidget {
   /// An outlined button labelled [label] with an optional leading [icon].
+  /// [semanticLabel] replaces the label for screen readers; [autofocus]
+  /// focuses it when its route opens.
   const DelveOutlinedButton({
     super.key,
     required this.label,
     this.icon,
     this.onPressed,
     this.small = false,
+    this.semanticLabel,
+    this.autofocus = false,
   });
 
   final String label;
   final Widget? icon;
   final VoidCallback? onPressed;
   final bool small;
+  final String? semanticLabel;
+  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
@@ -124,16 +143,20 @@ class DelveOutlinedButton extends StatelessWidget {
       enabled: onPressed != null,
       child: DelveTapTarget(
         onTap: onPressed,
+        semanticLabel: semanticLabel,
+        autofocus: autofocus,
         focusRadius: r,
         builder: (context, state) => Container(
-          height: small ? 30 : 40,
-          padding: EdgeInsets.symmetric(horizontal: small ? 10 : 12),
+          constraints: BoxConstraints(minHeight: small ? 30 : 40),
+          padding:
+              EdgeInsets.symmetric(horizontal: small ? 10 : 12, vertical: 2),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(r),
             border: Border.all(color: DelveColors.outlineStrong),
           ),
           child: Center(
               widthFactor: 1,
+              heightFactor: 1,
               child: _labelWithIcon(
                 label: label,
                 icon: icon,
@@ -155,26 +178,31 @@ class DelveOutlinedButton extends StatelessWidget {
 /// 16 px icon with gap 8.
 class DelveRaisedButton extends StatelessWidget {
   /// A raised button labelled [label] with an optional leading [icon].
+  /// [expanded], when non-null, reports a menu button's open state to
+  /// screen readers.
   const DelveRaisedButton({
     super.key,
     required this.label,
     this.icon,
     this.onPressed,
+    this.expanded,
   });
 
   final String label;
   final Widget? icon;
   final VoidCallback? onPressed;
+  final bool? expanded;
 
   @override
   Widget build(BuildContext context) => delveDisabledFade(
         enabled: onPressed != null,
         child: DelveTapTarget(
           onTap: onPressed,
+          expanded: expanded,
           focusRadius: DelveRadii.control,
           builder: (context, state) => Container(
-            height: 36,
-            padding: const EdgeInsets.symmetric(horizontal: 14),
+            constraints: const BoxConstraints(minHeight: 36),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
             decoration: BoxDecoration(
               color: DelveColors.controlRaised,
               borderRadius: BorderRadius.circular(DelveRadii.control),
@@ -182,6 +210,7 @@ class DelveRaisedButton extends StatelessWidget {
             ),
             child: Center(
                 widthFactor: 1,
+                heightFactor: 1,
                 child: _labelWithIcon(
                   label: label,
                   icon: icon,

@@ -85,21 +85,25 @@ class DelveSegmented<T> extends StatelessWidget {
         focusRadius: radius,
         builder: (context, state) => AnimatedContainer(
           duration: const Duration(milliseconds: 120),
-          height: h,
-          padding: EdgeInsets.symmetric(horizontal: padX),
-          alignment: Alignment.center,
+          // A minimum, so large text sizes grow the segment.
+          constraints: BoxConstraints(minHeight: h),
+          padding: EdgeInsets.symmetric(horizontal: padX, vertical: 2),
           decoration: BoxDecoration(
             color: on ? selectedBg : const Color(0x00000000),
             borderRadius: BorderRadius.circular(radius),
           ),
-          child: Text(
-            s.label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: kitInter(fontSize,
-                weight: FontWeight.w600,
-                color:
-                    on ? DelveColors.onSurface : DelveColors.onSurfaceVariant),
+          child: Align(
+            heightFactor: 1,
+            child: Text(
+              s.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: kitInter(fontSize,
+                  weight: FontWeight.w600,
+                  color: on
+                      ? DelveColors.onSurface
+                      : DelveColors.onSurfaceVariant),
+            ),
           ),
         ),
       );

@@ -31,7 +31,9 @@ class PhoneMapScreen extends StatelessWidget {
   /// Back to the New dungeon form.
   final VoidCallback onBack;
 
-  /// Header height in Phone-Map.dc.html, plus its 1 px bottom border.
+  /// Header height in Phone-Map.dc.html, plus its 1 px bottom border. A
+  /// minimum: a long dungeon name or a large text size wraps the title and
+  /// grows the header.
   static const double headerHeight = 61;
 
   /// Height of the view toggle row.
@@ -91,8 +93,8 @@ class _Header extends StatelessWidget {
     final d = session.dungeon;
     final roomOpen = session.selectedRoom != null;
     return Container(
-      height: PhoneMapScreen.headerHeight,
-      padding: const EdgeInsets.symmetric(horizontal: 4),
+      constraints: const BoxConstraints(minHeight: PhoneMapScreen.headerHeight),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
       decoration: const BoxDecoration(
         border: Border(bottom: BorderSide(color: DelveColors.hairline)),
       ),
@@ -110,13 +112,15 @@ class _Header extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // Live: Regenerate replaces the name, and the new one is
+                // read out while focus stays on the button.
                 Semantics(
                   header: true,
+                  liveRegion: true,
                   child: Text(
                     d.name,
                     key: const ValueKey('phone-map-title'),
-                    maxLines: 1,
-                    softWrap: false,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: roomOpen
                         ? DelveText.headerTitle()
@@ -127,8 +131,7 @@ class _Header extends StatelessWidget {
                 Text(
                   d.summary,
                   key: const ValueKey('phone-map-summary'),
-                  maxLines: 1,
-                  softWrap: false,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style:
                       DelveText.mono(11.5, color: DelveColors.onSurfaceVariant),
@@ -186,17 +189,32 @@ class _ViewRow extends StatelessWidget {
           const SizedBox(width: 10),
           // Phone-Room (lines 27-32) drops the grid label while a room is
           // open.
+          // It also gives way when it does not fit beside the toggle (large
+          // text on a narrow phone) rather than showing "25 × 2…".
           if (session.selectedRoom == null)
             Expanded(
-              child: Text(
-                '${layout.width} × ${layout.height} · 5 ft',
-                key: const ValueKey('phone-map-grid'),
-                textAlign: TextAlign.end,
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.ellipsis,
-                style: DelveText.mono(12, color: DelveColors.muted),
-              ),
+              child: LayoutBuilder(builder: (context, box) {
+                final label = '${layout.width} × ${layout.height} · 5 ft';
+                final style = DelveText.mono(12, color: DelveColors.muted);
+                final painter = TextPainter(
+                  text: TextSpan(text: label, style: style),
+                  textDirection: TextDirection.ltr,
+                  textScaler: MediaQuery.textScalerOf(context),
+                  maxLines: 1,
+                )..layout();
+                final fits = painter.width <= box.maxWidth;
+                painter.dispose();
+                if (!fits) return const SizedBox.shrink();
+                return Text(
+                  label,
+                  key: const ValueKey('phone-map-grid'),
+                  textAlign: TextAlign.end,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: style,
+                );
+              }),
             ),
         ],
       ),
@@ -246,25 +264,58 @@ class _MapBox extends StatelessWidget {
   }
 }
 
+/// The smallest map the portrait layout squeezes to before it scrolls.
+const double _minMapSide = 160;
+
+/// The tool dock: 44 px buttons, padding 4, a 1 px border.
+const double _toolDockHeight = 54;
+
 /// The hint under the map, or the crowded-grid warning.
 class _Hint extends StatelessWidget {
   const _Hint({required this.session});
 
   final DungeonSession session;
 
+  static const _hint = 'Tap a room to open it. Pinch to zoom.';
+
+  static String _crowded(DungeonSession session) {
+    final layout = session.dungeon.layout;
+    final n = suggestedGridSize(layout.requestedRooms);
+    return 'Only ${layout.placedRooms} of ${layout.requestedRooms} '
+        'rooms fit. Try a $n×$n grid.';
+  }
+
+  /// How tall the hint (or warning) is at [width], at the current text
+  /// size.
+  static double height(
+      BuildContext context, DungeonSession session, double width) {
+    final crowded = session.dungeon.layout.crowded;
+    final painter = TextPainter(
+      text: TextSpan(
+        text: crowded ? _crowded(session) : _hint,
+        style: DefaultTextStyle.of(context).style.merge(crowded
+            ? const TextStyle(fontSize: 12.5, height: 1.4)
+            : const TextStyle(fontSize: 13)),
+      ),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout(maxWidth: math.max(0.0, crowded ? width - 26 : width));
+    final h = painter.height + (crowded ? 22 : 0);
+    painter.dispose();
+    return h;
+  }
+
   @override
   Widget build(BuildContext context) {
     final layout = session.dungeon.layout;
     if (layout.crowded) {
-      final n = suggestedGridSize(layout.requestedRooms);
       return DangerCallout(
         key: const ValueKey('phone-map-crowded'),
-        message: 'Only ${layout.placedRooms} of ${layout.requestedRooms} '
-            'rooms fit. Try a $n×$n grid.',
+        message: _crowded(session),
       );
     }
     return const Text(
-      'Tap a room to open it. Pinch to zoom.',
+      _hint,
       key: ValueKey('phone-map-hint'),
       textAlign: TextAlign.center,
       style: TextStyle(fontSize: 13, color: DelveColors.muted),
@@ -300,41 +351,76 @@ class _PortraitBody extends StatelessWidget {
             children: [
               _ViewRow(session: session),
               Expanded(
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // Laid out last: the map takes what the hint and tools
-                      // leave, up to the width less its 20 px margins.
-                      Flexible(
-                        child: LayoutBuilder(builder: (context, c) {
-                          final side = math
-                              .min(c.maxWidth - 40, c.maxHeight - 4)
-                              .floorToDouble();
-                          if (side < 40) return const SizedBox.shrink();
-                          return Padding(
+                child: LayoutBuilder(builder: (context, c) {
+                  // Hidden under the room sheet: keep screen readers out
+                  // of what the sheet covers.
+                  final hint = ExcludeSemantics(
+                    excluding: roomOpen,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                      child: _Hint(session: session),
+                    ),
+                  );
+                  final tools = ExcludeSemantics(
+                      excluding: roomOpen, child: _tools(session));
+                  final rest = _Hint.height(context, session, c.maxWidth - 40) +
+                      12 +
+                      16 +
+                      _toolDockHeight +
+                      12;
+                  if (c.maxHeight - 4 - rest < _minMapSide) {
+                    // Large text on a short phone: the hint and tools no
+                    // longer fit under a usable map, so the map keeps a
+                    // usable size and the column scrolls.
+                    return SingleChildScrollView(
+                      key: const ValueKey('phone-map-scroll'),
+                      child: Column(
+                        children: [
+                          Padding(
                             padding: const EdgeInsets.only(top: 4),
-                            child: _MapBox(session: session, side: side),
-                          );
-                        }),
+                            child: _MapBox(
+                              session: session,
+                              side: math
+                                  .min(c.maxWidth - 40, _minMapSide)
+                                  .floorToDouble(),
+                            ),
+                          ),
+                          hint,
+                          const SizedBox(height: 16),
+                          tools,
+                          const SizedBox(height: 12),
+                        ],
                       ),
-                      // Hidden under the room sheet: keep screen readers
-                      // out of what the sheet covers.
-                      ExcludeSemantics(
-                        excluding: roomOpen,
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                          child: _Hint(session: session),
+                    );
+                  }
+                  return Align(
+                    alignment: Alignment.topCenter,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // Laid out last: the map takes what the hint and
+                        // tools leave, up to the width less its 20 px
+                        // margins.
+                        Flexible(
+                          child: LayoutBuilder(builder: (context, c) {
+                            final side = math
+                                .min(c.maxWidth - 40, c.maxHeight - 4)
+                                .floorToDouble();
+                            if (side < 40) return const SizedBox.shrink();
+                            return Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: _MapBox(session: session, side: side),
+                            );
+                          }),
                         ),
-                      ),
-                      const SizedBox(height: 16),
-                      ExcludeSemantics(
-                          excluding: roomOpen, child: _tools(session)),
-                      const SizedBox(height: 12),
-                    ],
-                  ),
-                ),
+                        hint,
+                        const SizedBox(height: 16),
+                        tools,
+                        const SizedBox(height: 12),
+                      ],
+                    ),
+                  );
+                }),
               ),
               // Phone-Room shows no peek; keep its space so the map does
               // not jump when the sheet opens.

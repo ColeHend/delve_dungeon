@@ -218,37 +218,50 @@ class _HouseRulesScreenState extends State<HouseRulesScreen> {
           ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
         }
       },
-      child: Scaffold(
-        backgroundColor: DelveColors.background,
-        // The footer as the bottom bar, so SnackBars float above it.
-        bottomNavigationBar: phone
-            ? _PhoneFooter(
-                key: HouseRulesScreen.footerKey,
-                onReset: _reset,
-                onSave: canSave ? _save : null,
-              )
-            : null,
-        body: phone
-            ? SafeArea(
-                bottom: false,
-                child: Column(
+      // Tab order: the top bar (phone header), then the page from the
+      // top down, then the phone footer, wherever the body is scrolled.
+      child: FocusTraversalGroup(
+        policy: OrderedTraversalPolicy(),
+        child: Scaffold(
+          backgroundColor: DelveColors.background,
+          // The footer as the bottom bar, so SnackBars float above it.
+          bottomNavigationBar: phone
+              ? _ordered(
+                  3,
+                  _PhoneFooter(
+                    key: HouseRulesScreen.footerKey,
+                    onReset: _reset,
+                    onSave: canSave ? _save : null,
+                  ))
+              : null,
+          body: phone
+              ? SafeArea(
+                  bottom: false,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _ordered(1, _PhoneHeader(onBack: _leave)),
+                      Expanded(child: _ordered(2, body)),
+                    ],
+                  ),
+                )
+              : Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _PhoneHeader(onBack: _leave),
-                    Expanded(child: body),
+                    _ordered(1, RulesTopBar(onDungeons: _leave)),
+                    Expanded(child: _ordered(2, body)),
                   ],
                 ),
-              )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  RulesTopBar(onDungeons: _leave),
-                  Expanded(child: body),
-                ],
-              ),
+        ),
       ),
     );
   }
+
+  /// A focus traversal group visited [order]th.
+  static Widget _ordered(double order, Widget child) => FocusTraversalOrder(
+        order: NumericFocusOrder(order),
+        child: FocusTraversalGroup(child: child),
+      );
 
   Widget _body({
     required bool phone,
@@ -285,21 +298,24 @@ class _HouseRulesScreenState extends State<HouseRulesScreen> {
           FlexWrapItem(
             basis: 640,
             grow: 999,
-            child: CssFlexWrap(
+            child: FocusTraversalGroup(
+                child: CssFlexWrap(
               children: rulesCards(
                 rules: _draft,
                 onChanged: _edit,
                 example: _session.params,
               ),
-            ),
+            )),
           ),
           FlexWrapItem(
             basis: 320,
-            child: CheckDungeonPanel(
-              rules: _draft,
-              params: _checkParams,
-              onChanged: (p) => setState(() => _check = p),
-              onGenerate: canGenerate ? _generate : null,
+            child: FocusTraversalGroup(
+              child: CheckDungeonPanel(
+                rules: _draft,
+                params: _checkParams,
+                onChanged: (p) => setState(() => _check = p),
+                onGenerate: canGenerate ? _generate : null,
+              ),
             ),
           ),
         ],
@@ -318,9 +334,11 @@ class _HouseRulesScreenState extends State<HouseRulesScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                // Each block is its own focus group, so Tab finishes one
+                // before the next.
                 for (var i = 0; i < children.length; i++) ...[
                   if (i > 0) const SizedBox(height: 22),
-                  children[i],
+                  FocusTraversalGroup(child: children[i]),
                 ],
               ],
             ),
@@ -453,19 +471,40 @@ class _PhoneFooter extends StatelessWidget {
         color: DelveColors.bar,
         border: Border(top: BorderSide(color: DelveColors.hairline)),
       ),
-      child: Row(
-        children: [
-          SizedBox(
-            height: DelveDensity.of(context).ctaHeight,
-            child: DelveOutlinedButton(
-                label: 'Reset to defaults', onPressed: onReset),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: DelvePrimaryButton(label: 'Save rules', onPressed: onSave),
-          ),
-        ],
-      ),
+      // Side by side while both labels fit; at large text sizes Save rules
+      // goes full width on top and Reset to defaults under it.
+      child: LayoutBuilder(builder: (context, box) {
+        final cta = DelveDensity.of(context).ctaHeight;
+        final reset =
+            DelveOutlinedButton(label: 'Reset to defaults', onPressed: onReset);
+        final save = DelvePrimaryButton(label: 'Save rules', onPressed: onSave);
+        final need = rulesTextWidth(context, 'Reset to defaults',
+                rulesInter(13, weight: FontWeight.w600)) +
+            26 +
+            12 +
+            rulesTextWidth(context, 'Save rules',
+                rulesInter(16, weight: FontWeight.w700)) +
+            42;
+        if (need > box.maxWidth) {
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              save,
+              const SizedBox(height: 8),
+              ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: cta), child: reset),
+            ],
+          );
+        }
+        return Row(
+          children: [
+            SizedBox(height: cta, child: reset),
+            const SizedBox(width: 12),
+            Expanded(child: save),
+          ],
+        );
+      }),
     );
   }
 }
@@ -491,8 +530,9 @@ class DiscardChangesDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final navigator = Navigator.of(context);
+    // Scrolls when taller than the window (large text, phone landscape).
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
@@ -536,14 +576,12 @@ class DiscardChangesDialog extends StatelessWidget {
                           label: 'Discard',
                           onPressed: () => navigator.pop(true),
                         ),
-                        FocusScope(
+                        DelvePrimaryButton(
+                          key: const ValueKey('rules-keep-editing'),
                           autofocus: true,
-                          child: DelvePrimaryButton(
-                            key: const ValueKey('rules-keep-editing'),
-                            label: 'Keep editing',
-                            compact: true,
-                            onPressed: () => navigator.pop(false),
-                          ),
+                          label: 'Keep editing',
+                          compact: true,
+                          onPressed: () => navigator.pop(false),
                         ),
                       ],
                     ),

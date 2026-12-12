@@ -245,6 +245,9 @@ class _ExportMenuState extends State<ExportMenu> {
                 ? DelveColors.controlRaised
                 : const Color(0x00000000)),
         overlayColor: const WidgetStatePropertyAll(Color(0x00000000)),
+        // Material menus show the click cursor on the web only; every other
+        // desktop control shows it.
+        mouseCursor: const WidgetStatePropertyAll(SystemMouseCursors.click),
         shape: const WidgetStatePropertyAll(RoundedRectangleBorder(
             borderRadius: BorderRadius.all(Radius.circular(DelveRadii.small)))),
         visualDensity: VisualDensity.standard,
@@ -314,13 +317,11 @@ class _ExportMenuState extends State<ExportMenu> {
           onPressed: actions.onPasteShareCode,
         ),
       ],
-      builder: (context, controller, _) => Semantics(
+      builder: (context, controller, _) => DelveRaisedButton(
+        label: 'Export',
+        icon: const DelveIcon(DelveIcons.export),
         expanded: controller.isOpen,
-        child: DelveRaisedButton(
-          label: 'Export',
-          icon: const DelveIcon(DelveIcons.export),
-          onPressed: _toggle,
-        ),
+        onPressed: _toggle,
       ),
     );
   }
@@ -364,8 +365,12 @@ class _NavTabs extends StatelessWidget {
       child: DelveTapTarget(
         onTap: onOther,
         semanticLabel: label,
+        // The tooltip is not read; the reason goes in the hint.
+        semanticHint: onOther == null ? kComingLaterTooltip : null,
         selected: false,
         tooltip: onOther == null ? kComingLaterTooltip : null,
+        // The tab text brightens on hover itself.
+        hoverOverlay: false,
         focusRadius: DelveRadii.toggle,
         builder: (context, state) => _NavTabBox(
           label: label,

@@ -46,7 +46,8 @@ class Inspector extends StatelessWidget {
             segments: [
               const DelveSegment(InspectorTab.loot, 'Loot'),
               DelveSegment(
-                  InspectorTab.rooms, 'Rooms · ${d.layout.placedRooms}'),
+                  InspectorTab.rooms, 'Rooms · ${d.layout.placedRooms}',
+                  semanticLabel: 'Rooms, ${d.layout.placedRooms}'),
             ],
             selected: session.inspectorTab,
             onChanged: session.setInspectorTab,

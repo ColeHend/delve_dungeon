@@ -103,8 +103,11 @@ class _TitleRow extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
+            // Live: Generate replaces the name, and the new one is read
+            // out while focus stays on the button.
             Semantics(
               header: true,
+              liveRegion: true,
               child: Text(
                 d.name,
                 key: const ValueKey('dungeon-name'),
@@ -175,33 +178,30 @@ class _Well extends StatelessWidget {
       showCoordinates: true,
       elevated: true,
       roomLabel: d.roomLabel,
+      // Line 141: role="img" aria-label="Dungeon map: {{meta}}".
+      semanticLabel: 'Dungeon map: ${d.meta}',
       // Line 155: picking a room selects it and opens the Rooms tab.
       onRoomTap: (r) => session.selectRoom(r.number, openRoomsTab: true),
     );
     return MapWell(
       padding: const EdgeInsets.all(MapPane.wellPadding),
-      child: Semantics(
-        container: true,
-        // Line 141: role="img" aria-label="Dungeon map: {{meta}}".
-        label: 'Dungeon map: ${d.meta}',
-        child: Stack(
-          children: [
-            map,
-            // Click cursor over each room (the artboard's room buttons).
-            // Translucent regions: taps fall through to the map.
-            for (final room in layout.rooms)
-              Positioned(
-                left: DungeonMap.gutterLeft + room.x * cell,
-                top: DungeonMap.gutterTop + room.y * cell,
-                width: room.width * cell,
-                height: room.height * cell,
-                child: const MouseRegion(
-                  opaque: false,
-                  cursor: SystemMouseCursors.click,
-                ),
+      child: Stack(
+        children: [
+          map,
+          // Click cursor over each room (the artboard's room buttons).
+          // Translucent regions: taps fall through to the map.
+          for (final room in layout.rooms)
+            Positioned(
+              left: DungeonMap.gutterLeft + room.x * cell,
+              top: DungeonMap.gutterTop + room.y * cell,
+              width: room.width * cell,
+              height: room.height * cell,
+              child: const MouseRegion(
+                opaque: false,
+                cursor: SystemMouseCursors.click,
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }

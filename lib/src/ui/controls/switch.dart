@@ -110,11 +110,16 @@ class ModifierRow extends StatelessWidget {
     required this.value,
     this.onChanged,
     this.card = false,
+    this.semanticEffect,
   });
 
   final String title;
   final String note;
   final String? effect;
+
+  /// [effect] in words for screen readers ("+3 loot score", "gold times
+  /// 2"); defaults to [effect].
+  final String? semanticEffect;
   final bool value;
   final ValueChanged<bool>? onChanged;
   final bool card;
@@ -130,7 +135,7 @@ class ModifierRow extends StatelessWidget {
         toggled: value,
         semanticLabel: title,
         semanticHint: note,
-        semanticValue: effect,
+        semanticValue: semanticEffect ?? effect,
         focusRadius: card ? DelveRadii.control : DelveRadii.controlLarge,
         builder: (context, state) => card ? _card() : _row(),
       ),

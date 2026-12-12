@@ -82,7 +82,14 @@ class DelveTapTarget extends StatefulWidget {
   ///
   /// [semanticLabel] replaces the text of the built child for screen
   /// readers (the design's aria-label); without it the child's own text is
-  /// read. [toggled] and [selected] set those semantics flags when non-null.
+  /// read. [toggled], [selected] and [expanded] set those semantics flags
+  /// when non-null ([expanded] for buttons that open a menu). [link] marks
+  /// a text link: read as a link, not a button.
+  ///
+  /// [hoverOverlay] paints the theme's 6 % brass wash
+  /// ([DelveColors.hoverOverlay]) over the control while a mouse hovers it
+  /// on desktop; turn it off for controls whose builder draws its own
+  /// hover state from [DelveTapState.hovered].
   const DelveTapTarget({
     super.key,
     required this.builder,
@@ -96,6 +103,9 @@ class DelveTapTarget extends StatefulWidget {
     this.toggled,
     this.selected,
     this.inMutuallyExclusiveGroup = false,
+    this.expanded,
+    this.link = false,
+    this.hoverOverlay = true,
     this.focusNode,
     this.autofocus = false,
   });
@@ -111,6 +121,9 @@ class DelveTapTarget extends StatefulWidget {
   final bool? toggled;
   final bool? selected;
   final bool inMutuallyExclusiveGroup;
+  final bool? expanded;
+  final bool link;
+  final bool hoverOverlay;
   final FocusNode? focusNode;
   final bool autofocus;
 
@@ -151,6 +164,16 @@ class _DelveTapTargetState extends State<DelveTapTarget> {
     if (widget.semanticLabel != null) {
       content = ExcludeSemantics(child: content);
     }
+    if (widget.hoverOverlay && state.hovered) {
+      content = DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          color: DelveColors.hoverOverlay,
+          borderRadius: BorderRadius.circular(widget.focusRadius),
+        ),
+        child: content,
+      );
+    }
     content = DelveFocusRing(
       focused: state.focused,
       radius: widget.focusRadius,
@@ -181,19 +204,8 @@ class _DelveTapTargetState extends State<DelveTapTarget> {
       onShowHoverHighlight: (v) => setState(() => _hovered = v),
       child: content,
     );
-    content = Semantics(
-      container: true,
-      button: widget.button,
-      enabled: enabled,
-      toggled: widget.toggled,
-      selected: widget.selected,
-      inMutuallyExclusiveGroup: widget.inMutuallyExclusiveGroup ? true : null,
-      label: widget.semanticLabel,
-      hint: widget.semanticHint,
-      value: widget.semanticValue,
-      onTap: enabled ? widget.onTap : null,
-      child: content,
-    );
+    // The tooltip sits inside the control's semantics node, so the two
+    // share one node instead of the tooltip adding an empty parent.
     if (widget.tooltip != null && widget.tooltip!.isNotEmpty) {
       content = Tooltip(
         message: widget.tooltip!,
@@ -201,6 +213,21 @@ class _DelveTapTargetState extends State<DelveTapTarget> {
         child: content,
       );
     }
+    content = Semantics(
+      container: true,
+      button: widget.button && !widget.link,
+      link: widget.link ? true : null,
+      enabled: enabled,
+      toggled: widget.toggled,
+      selected: widget.selected,
+      expanded: widget.expanded,
+      inMutuallyExclusiveGroup: widget.inMutuallyExclusiveGroup ? true : null,
+      label: widget.semanticLabel,
+      hint: widget.semanticHint,
+      value: widget.semanticValue,
+      onTap: enabled ? widget.onTap : null,
+      child: content,
+    );
     return content;
   }
 }

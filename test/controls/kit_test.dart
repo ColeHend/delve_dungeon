@@ -2,6 +2,8 @@ import 'package:delve_dungeon/src/core/house_rules.dart';
 import 'package:delve_dungeon/src/core/models.dart';
 import 'package:delve_dungeon/src/ui/controls/controls.dart';
 import 'package:delve_dungeon/src/ui/delve_theme.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -652,8 +654,8 @@ void main() {
       await pumpKit(tester, const SeedChip(seed: 2013003182),
           density: DelveDensity.desktop);
       expect(find.text('77FB·FDAE'), findsOneWidget);
-      expect(sizeOf(tester, 'Copy seed 77FB·FDAE').height, 36);
-      await tester.tap(find.bySemanticsLabel('Copy seed 77FB·FDAE'));
+      expect(sizeOf(tester, 'Copy seed 77FB FDAE').height, 36);
+      await tester.tap(find.bySemanticsLabel('Copy seed 77FB FDAE'));
       await tester.pump();
       expect(copied, ['77FB·FDAE']);
       expect(find.text('Seed copied'), findsOneWidget);
@@ -840,6 +842,45 @@ void main() {
         }
       });
     }
+  });
+
+  group('desktop hover', () {
+    // Hover highlights show on desktop platforms only (a touch platform
+    // never reports hover), so these run as Linux.
+    Finder wash() => find.byWidgetPredicate((w) =>
+        w is DecoratedBox &&
+        w.position == DecorationPosition.foreground &&
+        (w.decoration as BoxDecoration).color == DelveColors.hoverOverlay);
+
+    testWidgets('kit controls show the brass wash under a mouse',
+        (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      await pumpKit(
+        tester,
+        const Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DelveOutlinedButton(label: 'Reroll items', onPressed: _noop),
+            DelvePrimaryButton(label: 'Generate', onPressed: _noop),
+          ],
+        ),
+        density: DelveDensity.desktop,
+      );
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: Offset.zero);
+      expect(wash(), findsNothing);
+
+      await mouse.moveTo(tester.getCenter(find.text('Reroll items')));
+      await tester.pumpAndSettle();
+      expect(wash(), findsOneWidget);
+
+      // The brass button lightens itself instead of taking the wash.
+      await mouse.moveTo(tester.getCenter(find.text('Generate')));
+      await tester.pumpAndSettle();
+      expect(wash(), findsNothing);
+    });
   });
 }
 

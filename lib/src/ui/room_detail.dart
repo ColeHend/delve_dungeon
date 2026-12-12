@@ -53,21 +53,26 @@ class RoomBadge extends StatelessWidget {
     return Semantics(
       label: 'Room $number',
       excludeSemantics: true,
+      // A minimum size: large text sizes grow the tile around the number.
       child: Container(
-        width: size,
-        height: size,
-        alignment: Alignment.center,
+        constraints: BoxConstraints(minWidth: size, minHeight: size),
+        padding: const EdgeInsets.symmetric(horizontal: 4),
         decoration: BoxDecoration(
           color: brass ? DelveColors.primary : MapPalette.classicBlue.paper,
           borderRadius: BorderRadius.circular(r),
         ),
-        child: Text(
-          '$number',
-          maxLines: 1,
-          style: DelveText.mono(fs,
-              weight: FontWeight.w700,
-              color:
-                  brass ? DelveColors.onPrimary : MapPalette.classicBlue.wall),
+        child: Center(
+          widthFactor: 1,
+          heightFactor: 1,
+          child: Text(
+            '$number',
+            maxLines: 1,
+            style: DelveText.mono(fs,
+                weight: FontWeight.w700,
+                color: brass
+                    ? DelveColors.onPrimary
+                    : MapPalette.classicBlue.wall),
+          ),
         ),
       ),
     );
@@ -108,8 +113,8 @@ class DoorChip extends StatelessWidget {
       DoorType.arch => const SizedBox(width: 14, height: 7),
     };
     return Container(
-      height: 32,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
+      constraints: const BoxConstraints(minHeight: 32),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
         color: DelveColors.surfaceContainer,
         borderRadius: BorderRadius.circular(DelveRadii.small),
@@ -279,15 +284,22 @@ class _RoomDetailState extends State<RoomDetail> {
 
     final head = Row(
       children: [
-        RoomBadge(number: room.number, size: dense ? 34 : 40),
+        ExcludeSemantics(
+            child: RoomBadge(number: room.number, size: dense ? 34 : 40)),
         const SizedBox(width: 12),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
+              // "Room 8, Boss lair": one header, live so opening a room
+              // (or picking another) is read out while focus stays on the
+              // map.
               Semantics(
                 header: true,
+                liveRegion: true,
+                label: 'Room ${room.number}, $title',
+                excludeSemantics: true,
                 child: Text(
                   title,
                   maxLines: 2,
@@ -385,20 +397,25 @@ class _RoomDetailState extends State<RoomDetail> {
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             padding: EdgeInsets.symmetric(horizontal: bleed),
-            child: Row(
-              children: [
-                for (var i = 0; i < options.length; i++) ...[
-                  if (i > 0) const SizedBox(width: 6),
-                  DelvePill(
-                    label: options[i],
-                    selected: options[i] == current,
-                    height: height,
-                    fontSize: widget.dense ? null : 13,
-                    horizontalPadding: widget.dense ? null : 12,
-                    onTap: () => _pick(options[i], current, fallback),
-                  ),
+            child: Semantics(
+              container: true,
+              explicitChildNodes: true,
+              label: 'Room purpose',
+              child: Row(
+                children: [
+                  for (var i = 0; i < options.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 6),
+                    DelvePill(
+                      label: options[i],
+                      selected: options[i] == current,
+                      height: height,
+                      fontSize: widget.dense ? null : 13,
+                      horizontalPadding: widget.dense ? null : 12,
+                      onTap: () => _pick(options[i], current, fallback),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),
@@ -435,9 +452,18 @@ class _RoomDetailState extends State<RoomDetail> {
             decoration: InputDecoration(
               isDense: true,
               filled: false,
-              hintText: 'Read-aloud text, monsters, hooks',
-              hintStyle:
-                  kitInter(fontSize, height: 1.4, color: DelveColors.muted),
+              // Read as the field's hint (below), not folded into its
+              // name. Styled as InputDecorator styles a hintText.
+              hint: ExcludeSemantics(
+                child: Text('Read-aloud text, monsters, hooks',
+                    style: Theme.of(context)
+                        .textTheme
+                        .bodyLarge!
+                        .merge(kitInter(fontSize, height: 1.4))
+                        .merge(Theme.of(context).inputDecorationTheme.hintStyle)
+                        .merge(kitInter(fontSize,
+                            height: 1.4, color: DelveColors.muted))),
+              ),
               contentPadding: dense
                   ? const EdgeInsets.symmetric(horizontal: 10, vertical: 8)
                   : const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -452,17 +478,23 @@ class _RoomDetailState extends State<RoomDetail> {
         ),
       ),
     );
-    return MergeSemantics(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text('DM notes',
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ExcludeSemantics(
+          child: Text('DM notes',
               style: kitInter(dense ? 12 : 13, color: DelveColors.muted)),
-          const SizedBox(height: 6),
-          field,
-        ],
-      ),
+        ),
+        const SizedBox(height: 6),
+        MergeSemantics(
+          child: Semantics(
+            label: 'DM notes',
+            hint: 'Read-aloud text, monsters, hooks',
+            child: field,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -501,7 +533,7 @@ class RoomRow extends StatelessWidget {
       onTap: onTap,
       selected: selected,
       semanticLabel: 'Room ${room.number}, $label, '
-          '${room.width}×${room.height} squares'
+          '${room.width} by ${room.height} squares'
           '${n == 0 ? '' : ', $n item${n == 1 ? '' : 's'}'}',
       focusRadius: DelveRadii.control,
       builder: (context, state) => Container(

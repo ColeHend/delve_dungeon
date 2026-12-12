@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -26,6 +28,7 @@ class DelveNumberField extends StatefulWidget {
     this.min = 0,
     this.max = 9999,
     required this.semanticLabel,
+    this.semanticHint,
     this.width,
     this.label,
     this.compact = false,
@@ -36,6 +39,9 @@ class DelveNumberField extends StatefulWidget {
   final int min;
   final int max;
   final String semanticLabel;
+
+  /// Read after the value, e.g. the unit a table shows beside the box.
+  final String? semanticHint;
   final double? width;
   final String? label;
   final bool compact;
@@ -95,12 +101,17 @@ class _DelveNumberFieldState extends State<DelveNumberField> {
     final compact = widget.compact;
     final radius = compact ? DelveRadii.toggleDesktop : DelveRadii.control;
     final digits = '${widget.max}'.length;
+    final fontSize = compact ? 13.0 : 15.0;
+    // The design's height, grown with the text size so the digits are
+    // never cut (mono's normal line height is 1.32).
+    final line = MediaQuery.textScalerOf(context).scale(fontSize) * 1.32;
+    final height = math.max(compact ? 30.0 : 38.0, line + 6);
     final Widget box = DelveFocusRing(
       focused: _focus.hasFocus,
       radius: radius,
       child: Container(
         width: widget.width,
-        height: compact ? 30 : 38,
+        height: height,
         padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 10),
         alignment: Alignment.center,
         decoration: BoxDecoration(
@@ -111,6 +122,7 @@ class _DelveNumberFieldState extends State<DelveNumberField> {
         child: MergeSemantics(
           child: Semantics(
             label: widget.semanticLabel,
+            hint: widget.semanticHint,
             child: TextField(
               controller: _controller,
               focusNode: _focus,
@@ -124,7 +136,7 @@ class _DelveNumberFieldState extends State<DelveNumberField> {
                 LengthLimitingTextInputFormatter(digits),
               ],
               cursorColor: DelveColors.primary,
-              style: DelveText.mono(compact ? 13 : 15),
+              style: DelveText.mono(fontSize),
               onChanged: _onText,
               onSubmitted: (_) => _focus.unfocus(),
             ),

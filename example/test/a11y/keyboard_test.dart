@@ -1,0 +1,357 @@
+import 'dart:ui' show Tristate;
+
+import 'package:delve_dungeon/delve_dungeon.dart';
+import 'package:delve_dungeon_example/app/session.dart';
+import 'package:delve_dungeon_example/app/share_actions.dart';
+import 'package:delve_dungeon_example/desktop/editor_screen.dart';
+import 'package:delve_dungeon_example/rules/house_rules_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../../../test/support/fonts.dart';
+import 'a11y_support.dart';
+
+// Phase 6 acceptance: keyboard-only use of the desktop editor and the
+// House rules page. Tab reaches every focusable control (each control the
+// semantics tree marks focusable), in a sensible order, and Shift+Tab
+// walks it backwards; Enter and Space activate; Escape closes menus and
+// dialogs and puts focus back where it was.
+
+/// The accessible name of the control holding keyboard focus: the label
+/// of the semantics node around the focused widget (the merged node, as
+/// a screen reader reads it), or '' when nothing is focused.
+String focusedLabel(WidgetTester tester) {
+  final ctx = FocusManager.instance.primaryFocus?.context;
+  if (ctx == null) return '';
+  RenderObject? r = ctx.findRenderObject();
+  // The nearest render object with a semantics node of its own.
+  SemanticsNode? node;
+  while (r != null && node == null) {
+    node = r.debugSemantics;
+    r = r.parent;
+  }
+  while (node != null && node.isMergedIntoParent) {
+    node = node.parent;
+  }
+  return node?.getSemanticsData().label ?? '';
+}
+
+/// Tabs (or Shift+Tabs) from nothing focused until focus comes back to
+/// the first control, and returns the labels in order.
+Future<List<String>> tabCycle(WidgetTester tester, {bool back = false}) async {
+  FocusManager.instance.primaryFocus?.unfocus();
+  await tester.pump();
+  final seen = <String>[];
+  for (var i = 0; i < 400; i++) {
+    if (back) await tester.sendKeyDownEvent(LogicalKeyboardKey.shift);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    if (back) await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
+    await tester.pumpAndSettle();
+    final label = focusedLabel(tester);
+    if (seen.isNotEmpty && label == seen.first) return seen;
+    seen.add(label);
+  }
+  fail('Tab never came back to "${seen.first}": $seen');
+}
+
+/// Labels of every enabled, focusable control on the current route, as
+/// the semantics tree has them.
+Set<String> focusableLabels() => {
+      for (final n in find.semantics.byPredicate((n) {
+        if (n.isMergedIntoParent) return false;
+        final d = n.getSemanticsData();
+        return d.flagsCollection.isFocused != Tristate.none &&
+            d.hasAction(SemanticsAction.focus) &&
+            d.label.isNotEmpty;
+      }).evaluate())
+        n.getSemanticsData().label,
+    };
+
+Future<void> tabTo(WidgetTester tester, Pattern label) async {
+  FocusManager.instance.primaryFocus?.unfocus();
+  await tester.pump();
+  for (var i = 0; i < 400; i++) {
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    final l = focusedLabel(tester);
+    if (label is String ? l == label : label.allMatches(l).isNotEmpty) return;
+  }
+  fail('Tab never reached "$label"');
+}
+
+int _index(List<String> order, Pattern label) {
+  final i = order.indexWhere(
+      (l) => label is String ? l == label : label.allMatches(l).isNotEmpty);
+  expect(i, isNonNegative, reason: '"$label" not in the Tab order: $order');
+  return i;
+}
+
+void main() {
+  setUpAll(loadBundledFonts);
+
+  group('desktop editor', () {
+    for (final size in const [Size(1440, 940), Size(1280, 800)]) {
+      final name = '${size.width.toInt()}x${size.height.toInt()}';
+
+      testWidgets('Tab reaches every control in order at $name',
+          (tester) async {
+        final handle = tester.ensureSemantics();
+        final session = await pumpDelve(tester, size: size);
+        expect(find.byType(EditorScreen), findsOneWidget);
+
+        Future<void> checkAll(String state) async {
+          final order = await tabCycle(tester);
+          final missing = focusableLabels().difference(order.toSet());
+          expect(missing, isEmpty,
+              reason: '$state: not reachable by Tab: $missing\norder: $order');
+          expect(order.where((l) => l.isEmpty), isEmpty,
+              reason: '$state: a Tab stop with no name: $order');
+          final back = await tabCycle(tester, back: true);
+          expect(back.toSet(), order.toSet(), reason: state);
+        }
+
+        // Loot tab.
+        await checkAll('Loot tab');
+        final order = await tabCycle(tester);
+        // Top bar, then settings, then the map pane, then the inspector.
+        final d = session.dungeon;
+        expect(_index(order, 'House rules'),
+            lessThan(_index(order, RegExp('^Copy seed'))));
+        expect(_index(order, 'Export'),
+            lessThan(_index(order, RegExp('^Small, '))));
+        expect(_index(order, 'Generate dungeon'),
+            lessThan(_index(order, 'DM view')));
+        // Map rooms in number order.
+        final rooms = [
+          for (final r in [
+            ...d.layout.rooms
+          ]..sort((a, b) => a.number.compareTo(b.number)))
+            _index(order, 'Room ${r.number}, ${d.roomLabel(r)}'),
+        ];
+        expect(rooms, orderedEquals([...rooms]..sort()));
+        expect(rooms.first, greaterThan(_index(order, 'Zoom in')));
+        expect(_index(order, 'Classic blue'),
+            lessThan(_index(order, 'Reroll items')));
+
+        // Rooms tab with a room open: its card and every row.
+        session.selectRoom(d.layout.endingRoom.number, openRoomsTab: true);
+        await tester.pumpAndSettle();
+        await checkAll('Rooms tab');
+        handle.dispose();
+      });
+    }
+
+    testWidgets('Enter and Space activate; Escape closes the Export menu',
+        (tester) async {
+      final session = await pumpDelve(tester, size: const Size(1440, 940));
+      final cr = session.params.cr;
+      await tabTo(tester, 'Raise challenge rating');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(session.params.cr, cr + 1);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(session.params.cr, cr + 2);
+
+      // A size tile and a segment.
+      await tabTo(tester, RegExp('^Huge, '));
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(session.params.size, DungeonSize.huge);
+      await tabTo(tester, 'Players');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(session.view, MapView.players);
+
+      // A map room opens the Rooms tab.
+      final room = session.dungeon.layout.rooms.first;
+      await tabTo(tester, RegExp('^Room ${room.number}, '));
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(session.selectedRoom, room.number);
+      expect(session.inspectorTab, InspectorTab.rooms);
+
+      // Export: Enter opens with the first row focused; Escape closes and
+      // focus returns to Export.
+      await tabTo(tester, 'Export');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(focusedLabel(tester), 'Copy share code');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(focusedLabel(tester), 'Save map PNG');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Save map PNG'), findsNothing);
+      expect(focusedLabel(tester), 'Export');
+    });
+
+    testWidgets('the share-code dialog: default focused, Tab reaches both',
+        (tester) async {
+      await pumpDelve(tester, size: const Size(1440, 940));
+      final result = showRulesDialog(tester.element(find.byType(EditorScreen)));
+      await tester.pumpAndSettle();
+      expect(focusedLabel(tester), 'Use its rules');
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(focusedLabel(tester), 'Keep mine');
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(focusedLabel(tester), 'Use its rules');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(await result, isNull);
+      expect(find.text(kRulesDialogTitle), findsNothing);
+    });
+  });
+
+  group('House rules', () {
+    Future<DungeonSession> open(WidgetTester tester, Size size) async {
+      final session = await pumpDelve(tester, size: size);
+      await tabTo(tester, 'House rules');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byType(HouseRulesScreen), findsOneWidget);
+      return session;
+    }
+
+    for (final size in const [Size(1440, 940), Size(1280, 800)]) {
+      final name = '${size.width.toInt()}x${size.height.toInt()}';
+
+      testWidgets('Tab reaches every control in order at $name',
+          (tester) async {
+        final handle = tester.ensureSemantics();
+        final session = await open(tester, size);
+        final order = await tabCycle(tester);
+        final missing = focusableLabels().difference(order.toSet());
+        expect(missing, isEmpty,
+            reason: 'not reachable by Tab: $missing\norder: $order');
+        expect(order.where((l) => l.isEmpty), isEmpty, reason: '$order');
+
+        // The top bar first, then the header buttons, the cards, and the
+        // aside last, wherever the page is scrolled.
+        expect(order.first, 'Dungeons');
+        expect(order[1], 'Reset to defaults');
+        final cards = [
+          _index(order, 'Small rooms, minimum'),
+          _index(order, RegExp(r'score band, minimum$')),
+          _index(order, RegExp(r'^Cap for CR 1 to ')),
+          _index(order, 'Boss bonus'),
+          _index(order, 'Top prize count'),
+          _index(order, 'Gold per CR per room'),
+        ];
+        expect(cards, orderedEquals([...cards]..sort()));
+        // Each card's fields are done before the next card starts.
+        expect(_index(order, 'Gargantuan items, maximum'),
+            lessThan(_index(order, RegExp(r'score band, minimum$'))));
+        // Item pools: each pool's Remove buttons, then its Add item.
+        final rules = session.rules;
+        for (final r in Rarity.values) {
+          final add = _index(order, 'Add ${r.label} item');
+          for (final item in rules.itemPools[r]!) {
+            final i = _index(order, 'Remove $item');
+            expect(i, lessThan(add), reason: '$item before Add ${r.label}');
+            if (r.index > 0) {
+              expect(
+                  i,
+                  greaterThan(_index(
+                      order, 'Add ${Rarity.values[r.index - 1].label} item')));
+            }
+          }
+        }
+        // The aside after every card.
+        expect(_index(order, 'CR'),
+            greaterThan(_index(order, 'Add Legendary item')));
+        expect(order.last, 'Generate with these rules');
+
+        // Scrolled to the bottom, Tab still starts at the top bar.
+        await tester.drag(
+            find.byKey(HouseRulesScreen.bodyKey), const Offset(0, -3000));
+        await tester.pumpAndSettle();
+        final again = await tabCycle(tester);
+        expect(again.first, 'Dungeons');
+        expect(again, order);
+        handle.dispose();
+      });
+    }
+
+    testWidgets('cap menu: Enter opens, Escape closes back to the button',
+        (tester) async {
+      await open(tester, const Size(1280, 800));
+      await tabTo(tester, RegExp(r'^Cap for CR 1 to '));
+      final button = focusedLabel(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      // The current option has focus.
+      expect(focusedLabel(tester), button.split(': ').last);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(focusedLabel(tester), button);
+    });
+
+    testWidgets(
+        'Add item: Enter opens a focused field; Escape and Enter '
+        'hand focus back', (tester) async {
+      final session = await open(tester, const Size(1280, 800));
+      final before = session.rules.itemPools[Rarity.common]!.length;
+
+      // Edit a field first: autofocus alone would leave focus there.
+      await tabTo(tester, 'Gold per CR per room');
+      await tester.enterText(
+          find.bySemanticsLabel('Gold per CR per room'), '30');
+      await tester.pumpAndSettle();
+
+      await tabTo(tester, 'Add Common item');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(focusedLabel(tester), 'New Common item');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('New Common item'), findsNothing);
+      expect(focusedLabel(tester), 'Add Common item');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.bySemanticsLabel('New Common item'), 'Lucky coin');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.text('Lucky coin'), findsOneWidget);
+      expect(focusedLabel(tester), 'Add Common item');
+      // The draft gained the item (not saved yet).
+      expect(session.rules.itemPools[Rarity.common]!.length, before);
+    });
+
+    testWidgets('discard dialog: focused default; Escape restores focus',
+        (tester) async {
+      await open(tester, const Size(1280, 800));
+      await tabTo(tester, 'Gold per CR per room');
+      await tester.enterText(
+          find.bySemanticsLabel('Gold per CR per room'), '30');
+      await tester.pumpAndSettle();
+      await tabTo(tester, 'Dungeons');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.text(kDiscardTitle), findsOneWidget);
+      expect(focusedLabel(tester), 'Keep editing');
+      // Both buttons can be reached.
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(focusedLabel(tester), 'Discard');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text(kDiscardTitle), findsNothing);
+      expect(focusedLabel(tester), 'Dungeons');
+      // Enter on the default keeps editing.
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(focusedLabel(tester), 'Keep editing');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.text(kDiscardTitle), findsNothing);
+      expect(find.byType(HouseRulesScreen), findsOneWidget);
+    });
+  });
+}

@@ -53,6 +53,7 @@ class LootSheet extends StatelessWidget {
     return SizedBox(
       height: heightFor(screen.height, top),
       child: DelveSheetSurface(
+        routeName: 'Loot',
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

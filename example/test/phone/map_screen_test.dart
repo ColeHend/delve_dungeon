@@ -232,7 +232,7 @@ void main() {
 
       // Copy seed.
       await _tapLabel(tester, 'More actions');
-      await _tapLabel(tester, 'Copy seed $seedText');
+      await _tapLabel(tester, SeedChip.semanticLabelFor(h.session.params.seed));
       expect(clipboard, seedText);
       expect(find.text('Seed copied'), findsOneWidget);
       expect(find.text('Map style'), findsNothing);

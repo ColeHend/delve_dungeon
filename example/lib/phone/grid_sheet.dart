@@ -63,6 +63,7 @@ class _GridSheetState extends State<GridSheet> {
     final h = _draft.gridHeight;
 
     Widget sheet = DelveSheetSurface(
+      routeName: 'Grid',
       child: SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -91,4 +91,17 @@ void main() {
       await _expectGolden(tester, name);
     });
   }
+
+  // Phase 6: the editor at text scale 1.3 in a 1280x800 window. Nothing
+  // may be cut: stepper labels wrap, controls grow from their artboard
+  // heights.
+  testWidgets('desktop editor at 1280x800, text scale 1.3', skip: skip,
+      (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await _pump(tester, const Size(1280, 800));
+    expect(find.byType(EditorScreen), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await _expectGolden(tester, 'desktop_1280x800_1_3x.png');
+  });
 }

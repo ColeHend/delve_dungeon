@@ -274,7 +274,11 @@ void main() {
       expect(find.byType(DoorChip),
           findsNWidgets(RoomDetail.notableDoors(d, room).length));
       expect(find.text('DM notes'), findsOneWidget);
-      expect(find.bySemanticsLabel('Room ${room.number}'), findsOneWidget);
+      // Number and title are one live header node.
+      expect(
+          tester.getSemantics(find
+              .bySemanticsLabel('Room ${room.number}, ${d.roomLabel(room)}')),
+          containsSemantics(isHeader: true, isLiveRegion: true));
       expect(find.byTooltip('Close room'), findsOneWidget);
       for (final item in d.loot.itemsInRoom(room.number)) {
         expect(find.text(item.name), findsOneWidget);
@@ -353,6 +357,7 @@ void main() {
               isButton: true,
               isSelected: true,
               hasSelectedState: true,
+              isInMutuallyExclusiveGroup: true,
               isEnabled: true,
               hasEnabledState: true,
               isFocusable: true,
@@ -487,7 +492,7 @@ void main() {
         density: DelveDensity.desktop,
       );
       final label = 'Room ${end.number}, Final vault, '
-          '${end.width}×${end.height} squares, 1 item';
+          '${end.width} by ${end.height} squares, 1 item';
       expect(find.bySemanticsLabel(label), findsOneWidget);
       expect(tester.getSemantics(find.bySemanticsLabel(label)),
           containsSemantics(isSelected: true, isButton: true));

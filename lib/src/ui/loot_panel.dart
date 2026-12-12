@@ -6,6 +6,7 @@ import '../core/dungeon_generator.dart';
 import '../core/house_rules.dart';
 import '../core/loot_calculator.dart';
 import '../core/models.dart';
+import 'controls/announce.dart';
 import 'controls/buttons.dart';
 import 'controls/focus_ring.dart';
 import 'controls/kit_style.dart';
@@ -23,7 +24,10 @@ import 'rarity_widgets.dart';
 /// three sections 14 px apart and the item list 8 px under its header.
 /// The panel does not scroll; put it in a scroll view when it can outgrow
 /// its space.
-class LootPanel extends StatelessWidget {
+///
+/// After Reroll, the new loot is announced to screen readers ("Rerolled:
+/// 7 items, top prize Ring of Protection"), since focus stays on the button.
+class LootPanel extends StatefulWidget {
   /// The loot of [dungeon] under [rules]. [onReroll] rolls new items
   /// without touching the map.
   const LootPanel({
@@ -41,13 +45,48 @@ class LootPanel extends StatelessWidget {
   /// The desktop inspector variant.
   final bool dense;
 
+  /// What is announced after a reroll of [loot].
+  static String rerollAnnouncement(LootResult loot) {
+    final n = loot.items.length;
+    final top = loot.topPrize;
+    return 'Rerolled: $n ${n == 1 ? 'item' : 'items'}'
+        '${top == null ? '' : ', top prize ${top.name}'}';
+  }
+
+  @override
+  State<LootPanel> createState() => _LootPanelState();
+}
+
+class _LootPanelState extends State<LootPanel> {
+  bool _rerolled = false;
+
+  void _reroll() {
+    _rerolled = true;
+    widget.onReroll();
+    // Only the rebuild this reroll causes may announce it: if the loot did
+    // not change, the flag must not linger until the next Generate.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _rerolled = false);
+  }
+
+  @override
+  void didUpdateWidget(LootPanel old) {
+    super.didUpdateWidget(old);
+    if (_rerolled && !identical(old.dungeon.loot, widget.dungeon.loot)) {
+      _rerolled = false;
+      delveAnnounce(context, LootPanel.rerollAnnouncement(widget.dungeon.loot));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final dungeon = widget.dungeon;
+    final rules = widget.rules;
+    final dense = widget.dense;
     final loot = dungeon.loot;
     final header = _ItemsHeader(
       count: loot.items.length,
       range: rules.band(dungeon.params.size).itemsLabel,
-      onReroll: onReroll,
+      onReroll: _reroll,
       dense: dense,
     );
     final removed = loot.deadEnd ? loot.rolledCount - loot.items.length : 0;
@@ -108,6 +147,9 @@ class _ItemsHeader extends StatelessWidget {
           Expanded(
             child: Semantics(
               header: true,
+              // "Items 5 of 5 to 7": a dash is read as "minus".
+              label: 'Items $count of ${range.replaceAll('–', ' to ')}',
+              excludeSemantics: true,
               child: Text.rich(
                 TextSpan(children: [
                   TextSpan(
@@ -125,6 +167,7 @@ class _ItemsHeader extends StatelessWidget {
           const SizedBox(width: 8),
           DelveOutlinedButton(
             label: dense ? 'Reroll items' : 'Reroll',
+            semanticLabel: 'Reroll items',
             small: dense,
             icon: const DelveIcon(DelveIcons.reroll),
             onPressed: onReroll,
@@ -207,19 +250,23 @@ class LootScoreCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Semantics(
-                    header: true,
-                    child: Text('LOOT SCORE', style: DelveText.overline()),
-                  ),
-                  const SizedBox(height: 4),
-                  Text('${loot.score}',
-                      style: DelveText.mono(44, weight: FontWeight.w700)
-                          .copyWith(height: 1)),
-                ],
+              // One header node, "Loot score 17", not a header and a bare
+              // number.
+              Semantics(
+                header: true,
+                label: 'Loot score ${loot.score}',
+                excludeSemantics: true,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('LOOT SCORE', style: DelveText.overline()),
+                    const SizedBox(height: 4),
+                    Text('${loot.score}',
+                        style: DelveText.mono(44, weight: FontWeight.w700)
+                            .copyWith(height: 1)),
+                  ],
+                ),
               ),
               SizedBox(width: dense ? 18 : 20),
               Expanded(
@@ -317,7 +364,13 @@ class LootGoldCard extends StatelessWidget {
               dense ? DelveRadii.card : DelveRadii.cardLarge),
           border: Border.all(color: DelveColors.outline),
         ),
-        child: MergeSemantics(
+        // "Gold, 1,200 gp, 6 times 8 rooms times 25": the total first, and
+        // no header flag on the whole block.
+        child: Semantics(
+          container: true,
+          label: 'Gold, ${formatGp(loot.gold)}, '
+              '${loot.goldFormula.replaceAll('×', 'times')}',
+          excludeSemantics: true,
           child: Row(
             children: [
               Expanded(
@@ -325,10 +378,7 @@ class LootGoldCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Semantics(
-                      header: true,
-                      child: Text('GOLD', style: DelveText.overline()),
-                    ),
+                    Text('GOLD', style: DelveText.overline()),
                     const SizedBox(height: 3),
                     Text(loot.goldFormula,
                         style: DelveText.mono(dense ? 12 : 12.5,
@@ -394,7 +444,7 @@ class LootItemRow extends StatelessWidget {
                       color: DelveColors.onSurfaceVariant)),
             ),
           );
-    return MergeSemantics(
+    Widget row = MergeSemantics(
       child: Container(
         padding: padding ??
             EdgeInsets.symmetric(
@@ -428,6 +478,10 @@ class LootItemRow extends StatelessWidget {
         ),
       ),
     );
+    if (dense) {
+      row = Tooltip(message: item.name, excludeFromSemantics: true, child: row);
+    }
+    return row;
   }
 }
 
@@ -452,7 +506,10 @@ class _NameAndLine extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(name,
-              maxLines: 2,
+              // The dense desktop list keeps two lines (the row's
+              // tooltip shows the rest); the phone shows long house-rule
+              // names in full.
+              maxLines: dense ? 2 : 6,
               overflow: TextOverflow.ellipsis,
               style: kitInter(dense ? 14 : 15,
                   weight: FontWeight.w600, color: nameColor)),
@@ -639,21 +696,27 @@ class _LootPeekState extends State<LootPeek> {
       children: [
         Row(
           children: [
+            // "Loot" keeps its width; the summary wraps or ellipsises
+            // (large text sizes).
+            Text('Loot',
+                softWrap: false, style: kitInter(17, weight: FontWeight.w700)),
+            const SizedBox(width: 12),
             Expanded(
-              child: Text('Loot', style: kitInter(17, weight: FontWeight.w700)),
-            ),
-            Text.rich(
-              TextSpan(
-                style: DelveText.mono(13, color: DelveColors.onSurfaceVariant),
-                children: [
-                  const TextSpan(text: 'Score '),
-                  TextSpan(
-                      text: '${loot.score}',
-                      style: DelveText.mono(13,
-                          weight: FontWeight.w700,
-                          color: DelveColors.onSurface)),
-                  TextSpan(text: ' · $itemsText'),
-                ],
+              child: Text.rich(
+                textAlign: TextAlign.end,
+                TextSpan(
+                  style:
+                      DelveText.mono(13, color: DelveColors.onSurfaceVariant),
+                  children: [
+                    const TextSpan(text: 'Score '),
+                    TextSpan(
+                        text: '${loot.score}',
+                        style: DelveText.mono(13,
+                            weight: FontWeight.w700,
+                            color: DelveColors.onSurface)),
+                    TextSpan(text: ' · $itemsText'),
+                  ],
+                ),
               ),
             ),
           ],

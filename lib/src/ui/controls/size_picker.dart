@@ -79,16 +79,20 @@ class SizePicker extends StatelessWidget {
                           on ? DelveColors.onPrimary : DelveColors.onSurface),
                 ),
                 SizedBox(height: desktop ? 1 : 2),
-                Text(
-                  rules.band(size).roomsLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.clip,
-                  softWrap: false,
-                  style: DelveText.mono(desktop ? 10 : 10.5,
-                          color: on
-                              ? DelveColors.onPrimaryMuted
-                              : DelveColors.muted)
-                      .copyWith(height: desktop ? 1.2 : null),
+                // Shrinks to fit a narrow cell at large text sizes rather
+                // than running into the next cell's range.
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    rules.band(size).roomsLabel,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: DelveText.mono(desktop ? 10 : 10.5,
+                            color: on
+                                ? DelveColors.onPrimaryMuted
+                                : DelveColors.muted)
+                        .copyWith(height: desktop ? 1.2 : null),
+                  ),
                 ),
               ],
             ),

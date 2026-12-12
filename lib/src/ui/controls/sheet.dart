@@ -12,18 +12,24 @@ import 'icon_button.dart';
 /// grows by the device's bottom inset.
 class DelveSheetSurface extends StatelessWidget {
   /// A sheet around [child]. Use [DelveShadows.peek] for the peeking sheet.
+  ///
+  /// [routeName] names a modal sheet for screen readers ("Loot"), read
+  /// when it opens; without it a modal bottom sheet is announced as
+  /// "Dialog".
   const DelveSheetSurface({
     super.key,
     required this.child,
     this.padding = const EdgeInsets.fromLTRB(16, 8, 16, 20),
     this.shadow = DelveShadows.sheet,
     this.handle = true,
+    this.routeName,
   });
 
   final Widget child;
   final EdgeInsets padding;
   final List<BoxShadow> shadow;
   final bool handle;
+  final String? routeName;
 
   static const _top = BorderRadius.vertical(top: Radius.circular(22));
 
@@ -33,7 +39,7 @@ class DelveSheetSurface extends StatelessWidget {
     // The outer box is the 1 px top edge: the surface sits 1 px lower
     // inside it, so the edge shows along the top and thins out round the
     // corners, as a CSS border-top on a rounded box does.
-    return DecoratedBox(
+    final Widget surface = DecoratedBox(
       decoration: BoxDecoration(
         color: DelveColors.outlineStrong,
         borderRadius: _top,
@@ -78,6 +84,14 @@ class DelveSheetSurface extends StatelessWidget {
           ),
         ),
       ),
+    );
+    if (routeName == null) return surface;
+    return Semantics(
+      scopesRoute: true,
+      namesRoute: true,
+      explicitChildNodes: true,
+      label: routeName,
+      child: surface,
     );
   }
 }

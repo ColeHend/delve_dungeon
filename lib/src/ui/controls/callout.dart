@@ -46,8 +46,9 @@ class DangerCallout extends StatelessWidget {
               onTap: onAction,
               focusRadius: DelveRadii.small,
               builder: (context, state) => Container(
-                height: 30,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
+                constraints: const BoxConstraints(minHeight: 30),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(DelveRadii.small),
                   border: Border.all(
@@ -55,6 +56,7 @@ class DangerCallout extends StatelessWidget {
                 ),
                 child: Center(
                     widthFactor: 1,
+                    heightFactor: 1,
                     child: Text(actionLabel!,
                         style: kitInter(12,
                             weight: FontWeight.w600,

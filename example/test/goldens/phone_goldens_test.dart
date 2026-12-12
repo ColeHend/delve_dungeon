@@ -107,4 +107,24 @@ void main() {
     expect(find.byKey(const ValueKey('room-detail-5')), findsOneWidget);
     await _expectGolden(tester, 'phone_room_sheet.png');
   });
+
+  // Phase 6: the same artboards at text scale 1.3. Nothing may be cut: a
+  // long title wraps, controls grow from their artboard heights.
+  group('text scale 1.3', () {
+    testWidgets('New dungeon at 1.3x', skip: skip, (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await _pump(tester, started: false);
+      expect(tester.takeException(), isNull);
+      await _expectGolden(tester, 'phone_new_dungeon_1_3x.png');
+    });
+
+    testWidgets('map at 1.3x', skip: skip, (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await _pump(tester, started: true);
+      expect(tester.takeException(), isNull);
+      await _expectGolden(tester, 'phone_map_1_3x.png');
+    });
+  });
 }

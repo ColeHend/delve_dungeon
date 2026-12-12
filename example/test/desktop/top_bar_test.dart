@@ -276,7 +276,7 @@ void main() {
     addTearDown(() =>
         messenger.setMockMethodCallHandler(SystemChannels.platform, null));
     final seed = formatSeed(session.params.seed);
-    await tester.tap(_label('Copy seed $seed'));
+    await tester.tap(_label(SeedChip.semanticLabelFor(session.params.seed)));
     await tester.pumpAndSettle();
     expect(copied, seed);
     expect(find.byTooltip('Copy seed'), findsOneWidget);
@@ -284,7 +284,7 @@ void main() {
     session.generate();
     await tester.pumpAndSettle();
     expect(
-        _label('Copy seed ${formatSeed(session.params.seed)}'), findsOneWidget);
+        _label(SeedChip.semanticLabelFor(session.params.seed)), findsOneWidget);
   });
 
   testWidgets('one line at 1440, wraps without overflow at 840',

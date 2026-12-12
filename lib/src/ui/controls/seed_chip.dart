@@ -19,6 +19,11 @@ class SeedChip extends StatelessWidget {
   final int seed;
   final VoidCallback? onCopied;
 
+  /// The accessible name: "Copy seed 77FB FDAE". The visible middle dot
+  /// is left out; screen readers read it as "middle dot".
+  static String semanticLabelFor(int seed) =>
+      'Copy seed ${formatSeed(seed).replaceAll('·', ' ')}';
+
   Future<void> _copy(BuildContext context) async {
     final messenger = ScaffoldMessenger.maybeOf(context);
     await Clipboard.setData(ClipboardData(text: formatSeed(seed)));
@@ -33,12 +38,12 @@ class SeedChip extends StatelessWidget {
     final text = formatSeed(seed);
     return DelveTapTarget(
       onTap: () => _copy(context),
-      semanticLabel: 'Copy seed $text',
+      semanticLabel: semanticLabelFor(seed),
       tooltip: 'Copy seed',
       focusRadius: DelveRadii.control,
       builder: (context, state) => Container(
-        height: 36,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
+        constraints: const BoxConstraints(minHeight: 36),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
         decoration: BoxDecoration(
           color: DelveColors.surface,
           borderRadius: BorderRadius.circular(DelveRadii.control),

@@ -23,6 +23,7 @@ class DelvePill extends StatelessWidget {
     this.height,
     this.fontSize,
     this.horizontalPadding,
+    this.exclusive = true,
   });
 
   final String label;
@@ -31,6 +32,10 @@ class DelvePill extends StatelessWidget {
   final double? height;
   final double? fontSize;
   final double? horizontalPadding;
+
+  /// One choice out of its group (Danger, room purpose, Map style), read
+  /// as such by screen readers. Every pill in the design is.
+  final bool exclusive;
 
   @override
   Widget build(BuildContext context) {
@@ -42,12 +47,14 @@ class DelvePill extends StatelessWidget {
       child: DelveTapTarget(
         onTap: onTap,
         selected: selected,
+        inMutuallyExclusiveGroup: exclusive,
         focusRadius: h / 2,
         builder: (context, state) => AnimatedContainer(
           duration: const Duration(milliseconds: 120),
-          height: h,
+          constraints: BoxConstraints(minHeight: h),
           padding: EdgeInsets.symmetric(
-              horizontal: horizontalPadding ?? (desktop ? 13 : 11)),
+              horizontal: horizontalPadding ?? (desktop ? 13 : 11),
+              vertical: 2),
           decoration: ShapeDecoration(
             color: selected ? DelveColors.primary : const Color(0x00000000),
             shape: StadiumBorder(
@@ -59,6 +66,7 @@ class DelvePill extends StatelessWidget {
           ),
           child: Center(
               widthFactor: 1,
+              heightFactor: 1,
               child: Text(
                 label,
                 maxLines: 1,

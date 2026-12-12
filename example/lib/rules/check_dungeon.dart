@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:delve_dungeon/delve_dungeon.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -95,14 +97,26 @@ class CheckDungeonPanel extends StatelessWidget {
     }
   }
 
+  /// The steps' bold results in one line: "Result: Loot score 9, Rarity
+  /// band Rare, Cap Rare, Gold 1,200 gp".
+  static String resultSummary(List<ExplainStep> steps) {
+    final parts = [
+      for (final s in steps)
+        if (s.parts.any((p) => p.strong))
+          '${s.title} ${s.parts.where((p) => p.strong).map((p) => p.text).join(' ')}',
+    ];
+    return parts.isEmpty ? '' : 'Result: ${parts.join(', ')}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final band = rules.sizes[params.size];
     final steps = CheckDungeonPanel.steps(rules, params);
+    // The card's header names it; a container label would read the title
+    // twice.
     return Semantics(
       container: true,
       explicitChildNodes: true,
-      label: 'Check a dungeon',
       child: RulesCard(
         title: 'Check a dungeon',
         description: 'Runs the rules above on one setup.',
@@ -183,9 +197,14 @@ class CheckDungeonPanel extends StatelessWidget {
               ),
             ],
           ),
+          // A live region whose own label is the short result, so an edit
+          // above reads "Result: loot score 9, …" (Android only reads a
+          // live region whose label changes), not all five steps.
           Semantics(
             liveRegion: true,
             container: true,
+            explicitChildNodes: true,
+            label: CheckDungeonPanel.resultSummary(steps),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -312,7 +331,9 @@ class _CheckNumberFieldState extends State<CheckNumberField> {
         focused: _focus.hasFocus,
         radius: DelveRadii.toggleDesktop,
         child: Container(
-          height: 38,
+          // 38 px, grown with the text size so the digits are never cut.
+          height: math.max(
+              38.0, MediaQuery.textScalerOf(context).scale(13) * 1.32 + 6),
           padding: const EdgeInsets.symmetric(horizontal: 6),
           alignment: Alignment.center,
           decoration: BoxDecoration(
@@ -372,8 +393,8 @@ class _CheckMenu<T> extends StatelessWidget {
       optionKeyPrefix: 'check-${name.toLowerCase()}-option',
       onSelected: onSelected,
       buttonBuilder: (context, state) => Container(
-        height: 38,
-        padding: const EdgeInsets.symmetric(horizontal: 6),
+        constraints: const BoxConstraints(minHeight: 38),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
         decoration: BoxDecoration(
           color: state.hovered
               ? DelveColors.surfaceContainer
@@ -426,9 +447,10 @@ class _Step extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // 26 px, grown with the text size so the number is never cut.
             Container(
-              width: 26,
-              height: 26,
+              width: MediaQuery.textScalerOf(context).scale(26).clamp(26, 40),
+              height: MediaQuery.textScalerOf(context).scale(26).clamp(26, 40),
               alignment: Alignment.center,
               decoration: const BoxDecoration(
                 color: DelveColors.outline,

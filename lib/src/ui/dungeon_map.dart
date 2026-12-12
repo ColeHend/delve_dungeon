@@ -36,9 +36,14 @@ class DungeonMap extends StatelessWidget {
     this.elevated = false,
     this.roomLabel,
     this.onRoomTap,
+    this.semanticLabel,
   });
 
   final DungeonLayout layout;
+
+  /// The whole map's accessible name. Defaults to "Dungeon map, 8 rooms on
+  /// a 25 by 25 grid".
+  final String? semanticLabel;
 
   /// Pixels per 5 ft square.
   final double cellSize;
@@ -108,32 +113,52 @@ class DungeonMap extends StatelessWidget {
         elevated: elevated,
         roomLabel: roomLabel,
         onRoomTap: tap,
+        // With taps on, each room's node is its keyboard focus stop below,
+        // so focus and the screen reader land on the same node.
+        roomSemantics: tap == null,
       ),
     );
     if (tap != null) {
       // Keyboard targets over each room, like the artboard's transparent
-      // room buttons. Screen readers use the painter's semantics instead.
-      map = Stack(
-        clipBehavior: Clip.none,
-        children: [
-          map,
-          for (final room in layout.rooms)
-            Positioned(
-              left: left + room.x * s,
-              top: top + room.y * s,
-              width: room.width * s,
-              height: room.height * s,
-              child: _RoomFocusTarget(room: room, onActivate: tap),
-            ),
-        ],
+      // room buttons, in room-number order for Tab and for screen readers.
+      final name = roomLabel;
+      map = FocusTraversalGroup(
+        policy: OrderedTraversalPolicy(),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            map,
+            for (final room in layout.rooms)
+              Positioned(
+                left: left + room.x * s,
+                top: top + room.y * s,
+                width: room.width * s,
+                height: room.height * s,
+                child: FocusTraversalOrder(
+                  order: NumericFocusOrder(room.number.toDouble()),
+                  child: _RoomFocusTarget(
+                    room: room,
+                    label: 'Room ${room.number}, '
+                        '${name == null ? room.kind.label : name(room)}',
+                    selected: room.number == selectedRoom,
+                    onActivate: tap,
+                  ),
+                ),
+              ),
+          ],
+        ),
       );
     }
     return Semantics(
       container: true,
-      label: 'Dungeon map, ${layout.placedRooms} rooms on a '
-          '${layout.width} by ${layout.height} grid',
+      explicitChildNodes: true,
+      label: semanticLabel ??
+          'Dungeon map, ${layout.placedRooms} rooms on a '
+              '${layout.width} by ${layout.height} grid',
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
+        // Each room node has its own tap; the map itself is not a button.
+        excludeFromSemantics: true,
         onTapUp: tap == null
             ? null
             : (details) {
@@ -150,13 +175,22 @@ class DungeonMap extends StatelessWidget {
   }
 }
 
-/// A keyboard focus stop over one room: Enter or Space selects it, and a
+/// A keyboard focus stop over one room, and its screen reader node ("Room
+/// 3, Fight", a button, selected when open): Enter or Space selects it, a
 /// 2 px brass outline at offset 2 shows while it has keyboard focus
-/// (Main.dc.html `button:focus-visible`).
+/// (Main.dc.html `button:focus-visible`), and a faint brass wash while a
+/// mouse hovers it.
 class _RoomFocusTarget extends StatefulWidget {
-  const _RoomFocusTarget({required this.room, required this.onActivate});
+  const _RoomFocusTarget({
+    required this.room,
+    required this.label,
+    required this.selected,
+    required this.onActivate,
+  });
 
   final Room room;
+  final String label;
+  final bool selected;
   final ValueChanged<Room> onActivate;
 
   @override
@@ -165,42 +199,60 @@ class _RoomFocusTarget extends StatefulWidget {
 
 class _RoomFocusTargetState extends State<_RoomFocusTarget> {
   bool _highlight = false;
+  bool _hover = false;
 
   @override
   Widget build(BuildContext context) {
-    return FocusableActionDetector(
-      includeFocusSemantics: false,
-      onShowFocusHighlight: (v) => setState(() => _highlight = v),
-      actions: {
-        ActivateIntent: CallbackAction<ActivateIntent>(
-          onInvoke: (_) {
-            widget.onActivate(widget.room);
-            return null;
-          },
-        ),
-      },
-      child: _highlight
-          ? const Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Positioned(
-                  left: -4,
-                  top: -4,
-                  right: -4,
-                  bottom: -4,
-                  child: IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        border: Border.fromBorderSide(
-                          BorderSide(color: DelveColors.primary, width: 2),
+    final room = widget.room;
+    return Semantics(
+      container: true,
+      button: true,
+      selected: widget.selected,
+      label: widget.label,
+      textDirection: TextDirection.ltr,
+      sortKey: OrdinalSortKey(room.number.toDouble()),
+      onTap: () => widget.onActivate(room),
+      onTapHint: 'Select room ${room.number}',
+      child: FocusableActionDetector(
+        onShowFocusHighlight: (v) => setState(() => _highlight = v),
+        onShowHoverHighlight: (v) => setState(() => _hover = v),
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onActivate(room);
+              return null;
+            },
+          ),
+        },
+        child: _highlight
+            ? const Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned(
+                    left: -4,
+                    top: -4,
+                    right: -4,
+                    bottom: -4,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          border: Border.fromBorderSide(
+                            BorderSide(color: DelveColors.primary, width: 2),
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              ],
-            )
-          : const SizedBox.expand(),
+                ],
+              )
+            : _hover
+                ? const IgnorePointer(
+                    child: SizedBox.expand(
+                      child: ColoredBox(color: DelveColors.hoverOverlay),
+                    ),
+                  )
+                : const SizedBox.expand(),
+      ),
     );
   }
 }
@@ -224,6 +276,7 @@ class DungeonMapPainter extends CustomPainter {
     this.elevated = false,
     this.roomLabel,
     this.onRoomTap,
+    this.roomSemantics = true,
   });
 
   final DungeonLayout layout;
@@ -246,6 +299,11 @@ class DungeonMapPainter extends CustomPainter {
 
   /// Called by a screen reader's tap on a room.
   final ValueChanged<Room>? onRoomTap;
+
+  /// Whether the painter gives each room a semantics node. [DungeonMap]
+  /// turns it off when its rooms are tappable: their keyboard focus stops
+  /// carry the nodes instead.
+  final bool roomSemantics;
 
   /// Cells under 18 px use the compact marks of Map.dc.html (phone).
   bool get _small => cellSize < 18;
@@ -478,7 +536,8 @@ class DungeonMapPainter extends CustomPainter {
   }
 
   @override
-  SemanticsBuilderCallback get semanticsBuilder => _roomSemantics;
+  SemanticsBuilderCallback? get semanticsBuilder =>
+      roomSemantics ? _roomSemantics : null;
 
   /// One node per placed room: "Room 3, Fight", a button, selected when it
   /// is [selectedRoom]. A tap calls [onRoomTap] (Main.dc.html room buttons,
@@ -494,6 +553,7 @@ class DungeonMapPainter extends CustomPainter {
           rect: Rect.fromLTWH(offset.dx + room.x * s, offset.dy + room.y * s,
               room.width * s, room.height * s),
           properties: SemanticsProperties(
+            sortKey: OrdinalSortKey(room.number.toDouble()),
             label: 'Room ${room.number}, '
                 '${name == null ? room.kind.label : name(room)}',
             textDirection: TextDirection.ltr,
@@ -516,7 +576,8 @@ class DungeonMapPainter extends CustomPainter {
       oldDelegate.offset != offset ||
       oldDelegate.selectedRoom != selectedRoom ||
       oldDelegate.roomLabel != roomLabel ||
-      oldDelegate.onRoomTap != onRoomTap;
+      oldDelegate.onRoomTap != onRoomTap ||
+      oldDelegate.roomSemantics != roomSemantics;
 
   @override
   bool shouldRepaint(covariant DungeonMapPainter oldDelegate) =>

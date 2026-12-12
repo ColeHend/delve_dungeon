@@ -54,6 +54,10 @@ class DelveColors {
   /// Brass hover and gold highlights.
   static const primaryHover = Color(0xFFF2C67D);
 
+  /// The 6 % brass wash a hovered control shows on desktop (the theme's
+  /// hover overlay; DelveTapTarget paints it over custom controls).
+  static const hoverOverlay = Color(0x0FE2A84B);
+
   /// Secondary text on a brass fill (the room range under S M L H G).
   static const onPrimaryMuted = Color(0xFF4A3510);
 
@@ -560,7 +564,7 @@ TextTheme _textTheme() => TextTheme(
 
 /// Low-alpha brass for hover, focus and press highlights. The design has no
 /// ripples, so splashes are off and these subtle overlays remain.
-const _hoverOverlay = Color(0x0FE2A84B); // 6 %
+const _hoverOverlay = DelveColors.hoverOverlay; // 6 %
 const _focusOverlay = Color(0x1FE2A84B); // 12 %
 const _pressOverlay = Color(0x1AE2A84B); // 10 %
 

@@ -108,6 +108,7 @@ class MoreMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DelveSheetSurface(
+      routeName: 'More actions',
       padding: const EdgeInsets.fromLTRB(8, 8, 8, 12),
       child: ListenableBuilder(
         listenable: session,
@@ -123,7 +124,7 @@ class MoreMenu extends StatelessWidget {
                 key: const ValueKey('more-copy-seed'),
                 leading: const DelveIcon(DelveIcons.copy, size: 20),
                 label: 'Copy seed',
-                semanticLabel: 'Copy seed $seed',
+                semanticLabel: SeedChip.semanticLabelFor(session.params.seed),
                 trailing: Text(seed,
                     style: DelveText.mono(13, color: DelveColors.muted)),
                 onTap: () => _copySeed(context),
@@ -234,6 +235,8 @@ class _MenuRow extends StatelessWidget {
         toggled: toggled,
         semanticLabel: semanticLabel ?? label,
         focusRadius: DelveRadii.controlLarge,
+        // The row fills on hover itself.
+        hoverOverlay: false,
         builder: (context, state) => AnimatedContainer(
           duration: const Duration(milliseconds: 120),
           constraints: const BoxConstraints(minHeight: 52),

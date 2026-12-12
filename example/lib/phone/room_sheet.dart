@@ -114,10 +114,13 @@ class _RoomSheetState extends State<RoomSheet>
     // The home-indicator inset only applies while the sheet touches the
     // bottom edge; with the keyboard up it sits on the keyboard instead.
     final bottomPad = keyboard > 0 ? 0.0 : mq.viewPadding.bottom;
+    // Larger text makes the header and rows taller; the sheet grows with
+    // it (up to 1.4x) so it still shows more than the header.
+    final grow = mq.textScaler.scale(1).clamp(1.0, 1.4);
     _height = math.max(
         0.0,
-        math.min(
-            RoomSheet.designHeight + bottomPad, widget.maxHeight - keyboard));
+        math.min(RoomSheet.designHeight * grow + bottomPad,
+            widget.maxHeight - keyboard));
 
     return AnimatedBuilder(
       animation: _curve,
@@ -167,7 +170,11 @@ class _RoomSheetState extends State<RoomSheet>
                   left: 0,
                   right: 0,
                   top: 0,
-                  height: RoomSheet.dragStripHeight,
+                  // The header row grows with the text size; so does the
+                  // strip that pulls the sheet down.
+                  height: MediaQuery.textScalerOf(context)
+                      .scale(RoomSheet.dragStripHeight)
+                      .clamp(RoomSheet.dragStripHeight, 160.0),
                   child: GestureDetector(
                     behavior: HitTestBehavior.translucent,
                     excludeFromSemantics: true,

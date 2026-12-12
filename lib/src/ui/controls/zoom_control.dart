@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../delve_icons.dart';
 import '../delve_theme.dart';
+import 'announce.dart';
 import 'focus_ring.dart';
 import 'icon_button.dart';
 
@@ -42,20 +43,28 @@ class ZoomControl extends StatelessWidget {
               onPressed: onZoomOut,
             ),
             const SizedBox(width: 2),
-            delveDisabledFade(
-              enabled: onReset != null,
-              child: DelveTapTarget(
-                onTap: onReset,
-                semanticLabel: 'Reset zoom',
-                semanticValue: label,
-                focusRadius: DelveRadii.toggleDesktop,
-                builder: (context, state) => Container(
-                  constraints: const BoxConstraints(minWidth: 54),
-                  height: 32,
-                  alignment: Alignment.center,
-                  child: Text(label,
-                      style:
-                          DelveText.mono(12, color: DelveColors.onSurfaceSoft)),
+            // "Zoom 125%" is spoken after Zoom in / out: the button's label
+            // stays "Reset zoom", so a live region would not be read.
+            DelveAnnounceOnChange(
+              message: 'Zoom $label',
+              child: delveDisabledFade(
+                enabled: onReset != null,
+                child: DelveTapTarget(
+                  onTap: onReset,
+                  semanticLabel: 'Reset zoom',
+                  semanticValue: label,
+                  focusRadius: DelveRadii.toggleDesktop,
+                  builder: (context, state) => Container(
+                    constraints:
+                        const BoxConstraints(minWidth: 54, minHeight: 32),
+                    child: Center(
+                      widthFactor: 1,
+                      heightFactor: 1,
+                      child: Text(label,
+                          style: DelveText.mono(12,
+                              color: DelveColors.onSurfaceSoft)),
+                    ),
+                  ),
                 ),
               ),
             ),

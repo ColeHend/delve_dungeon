@@ -210,7 +210,7 @@ void main() {
       await tester.tap(find.bySemanticsLabel('More actions'));
       await tester.pumpAndSettle();
       expect(find.byType(MoreMenu), findsOneWidget);
-      expect(find.bySemanticsLabel('Copy seed ${formatSeed(before.seed)}'),
+      expect(find.bySemanticsLabel(SeedChip.semanticLabelFor(before.seed)),
           findsOneWidget);
       await _systemBack(tester);
       expect(find.byType(MoreMenu), findsNothing);

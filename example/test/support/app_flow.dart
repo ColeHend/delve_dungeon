@@ -464,7 +464,7 @@ Future<void> exerciseDesktopFlow(WidgetTester tester) async {
   final rules = session.rules;
   _expectMeta(tester);
   final start = _params(tester);
-  expect(find.bySemanticsLabel('Copy seed ${formatSeed(start.seed)}'),
+  expect(find.bySemanticsLabel(SeedChip.semanticLabelFor(start.seed)),
       findsOneWidget);
 
   // Challenge rating steps by one each way.
@@ -599,7 +599,8 @@ Future<void> exerciseDesktopFlow(WidgetTester tester) async {
   final rowNode = find.semantics
       .descendant(
         of: find.semantics.byLabel('Loot and rooms'),
-        matching: find.semantics.byLabel(RegExp('^Room $n, ')),
+        // The row, not the room card's "Room N, <title>" header.
+        matching: find.semantics.byLabel(RegExp('^Room $n, .* squares')),
       )
       .evaluate()
       .single;
@@ -646,7 +647,7 @@ Future<void> exerciseDesktopFlow(WidgetTester tester) async {
   // Copy seed puts it on the clipboard.
   final clip = FakeClipboard.install(tester);
   final seed = _params(tester).seed;
-  await _tapLabel(tester, 'Copy seed ${formatSeed(seed)}');
+  await _tapLabel(tester, SeedChip.semanticLabelFor(seed));
   expect(clip.text, formatSeed(seed));
   expect(find.text('Seed copied'), findsOneWidget);
 
@@ -660,7 +661,7 @@ Future<void> exerciseDesktopFlow(WidgetTester tester) async {
   expect(_params(tester), paramsBeforeUndo);
   expect(_meta(tester), metaBeforeUndo);
   expect(
-      find.bySemanticsLabel('Copy seed ${formatSeed(seed)}'), findsOneWidget);
+      find.bySemanticsLabel(SeedChip.semanticLabelFor(seed)), findsOneWidget);
 
   // Generate rolls a new seed, keeps the settings and clears the selection.
   await _tapLabel(tester, 'Generate dungeon');
@@ -670,7 +671,7 @@ Future<void> exerciseDesktopFlow(WidgetTester tester) async {
       paramsBeforeUndo);
   expect(_session(tester).selectedRoom, isNull);
   _expectMeta(tester);
-  expect(find.bySemanticsLabel('Copy seed ${formatSeed(generated.seed)}'),
+  expect(find.bySemanticsLabel(SeedChip.semanticLabelFor(generated.seed)),
       findsOneWidget);
 
   // Export > Copy share code, a new dungeon, Export > Paste share code: the

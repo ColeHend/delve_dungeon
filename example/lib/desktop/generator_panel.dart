@@ -91,6 +91,7 @@ class GeneratorPanel extends StatelessWidget {
               '${p.size.label} · ${band.roomsLabel} rooms · '
               '${band.itemsLabel} items',
               key: sizeCaptionKey,
+              semanticsLabel: sizeCaptionSpoken(p.size, band),
               style: DelveText.mono(12, color: DelveColors.onSurfaceVariant),
             ),
             gap,
@@ -178,6 +179,7 @@ class GeneratorPanel extends StatelessWidget {
                   ? 'Off while No combat is on'
                   : 'Ending room holds a boss',
               effect: '+${rules.bossBonus}',
+              semanticEffect: '+${rules.bossBonus} loot score',
               value: p.bossApplies,
               card: true,
               onChanged: noCombat ? null : (v) => apply(p.copyWith(boss: v)),
@@ -190,6 +192,7 @@ class GeneratorPanel extends StatelessWidget {
                   ? 'Rewards brains over blades'
                   : 'Puzzle or Traps only',
               effect: '+${rules.noCombatBonus}',
+              semanticEffect: '+${rules.noCombatBonus} loot score',
               value: noCombat,
               card: true,
               onChanged:
@@ -201,6 +204,7 @@ class GeneratorPanel extends StatelessWidget {
               title: 'Dead end',
               note: 'No top prize, $gold',
               effect: '×${rules.deadEndGoldMultiplier}',
+              semanticEffect: 'gold times ${rules.deadEndGoldMultiplier}',
               value: p.deadEnd,
               card: true,
               onChanged: (v) => apply(p.copyWith(deadEnd: v)),

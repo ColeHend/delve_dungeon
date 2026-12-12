@@ -139,11 +139,15 @@ class SizeBandsCard extends StatelessWidget {
         RulesField(
           value: b.maxRooms,
           label: '$name rooms, maximum',
+          hint: b.stepperMaxRooms > b.maxRooms ? 'or more' : null,
           max: _fieldMax(roomsMax),
           onChanged: (v) => set(b.copyWith(maxRooms: v)),
         ),
+        // Read as the field's hint instead.
         if (b.stepperMaxRooms > b.maxRooms)
-          Text('+', style: rulesInter(13, color: DelveColors.muted)),
+          ExcludeSemantics(
+              child:
+                  Text('+', style: rulesInter(13, color: DelveColors.muted))),
       ]),
       RulesRange(children: [
         RulesField(
@@ -196,8 +200,14 @@ class ScoreBandsCard extends StatelessWidget {
       children: [
         RulesTable(
           columns: [
+            // The last row reads "[28] and up", wider than a range at
+            // large text sizes.
             RulesColumn('Loot score', 0.45,
-                minWidth: _rangeWidth(context) + _cellPad),
+                minWidth: math.max(
+                        _rangeWidth(context),
+                        50 +
+                            rulesTextWidth(context, 'and up', rulesInter(14))) +
+                    _cellPad),
             RulesColumn('Top prize rarity', 0.55,
                 minWidth: rarityMin + _cellPad),
           ],
@@ -369,9 +379,11 @@ class _CapMenu extends StatelessWidget {
         if (offerNoCap) const RulesMenuOption(null, 'No cap'),
       ],
       onSelected: onSelected,
+      // 30 px at least, so large text grows the button; the label gives
+      // way (ellipsis) before the row can overflow a narrow cell.
       buttonBuilder: (context, state) => Container(
-        height: 30,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
+        constraints: const BoxConstraints(minHeight: 30),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
         decoration: BoxDecoration(
           color: state.hovered
               ? DelveColors.surfaceContainer
@@ -386,10 +398,14 @@ class _CapMenu extends StatelessWidget {
               RarityDiamond(rarity: cap, size: 8),
               const SizedBox(width: 8),
             ],
-            Text(cap?.label ?? 'No cap',
-                style: rulesInter(13,
-                    weight: FontWeight.w600,
-                    color: cap?.color ?? DelveColors.onSurfaceSoft)),
+            Flexible(
+              child: Text(cap?.label ?? 'No cap',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: rulesInter(13,
+                      weight: FontWeight.w600,
+                      color: cap?.color ?? DelveColors.onSurfaceSoft)),
+            ),
             const SizedBox(width: 8),
             const DelveIcon(DelveIcons.chevronDown,
                 size: 12, color: DelveColors.muted),
@@ -416,7 +432,11 @@ class ModifiersCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final plus = Text('+', style: rulesInter(14, color: DelveColors.muted));
+    // "+ [3] score": the field reads "Boss bonus, 3, loot score points";
+    // the fragments around it are not read on their own.
+    final plus = ExcludeSemantics(
+        child: Text('+', style: rulesInter(14, color: DelveColors.muted)));
+    final score = ExcludeSemantics(child: rulesNote('score'));
     final effectMin = rulesTextWidth(context, '+', rulesInter(14)) +
         12 +
         44 +
@@ -438,10 +458,11 @@ class ModifiersCard extends StatelessWidget {
                 RulesField(
                   value: rules.bossBonus,
                   label: 'Boss bonus',
+                  hint: 'loot score points',
                   max: 99,
                   onChanged: (v) => onChanged(rules.copyWith(bossBonus: v)),
                 ),
-                rulesNote('score'),
+                score,
               ]),
             ],
             [
@@ -451,19 +472,21 @@ class ModifiersCard extends StatelessWidget {
                 RulesField(
                   value: rules.noCombatBonus,
                   label: 'No combat bonus',
+                  hint: 'loot score points',
                   max: 99,
                   onChanged: (v) => onChanged(rules.copyWith(noCombatBonus: v)),
                 ),
-                rulesNote('score'),
+                score,
               ]),
             ],
             [
               const RulesRowHeader('Dead end'),
               RulesRange(wrap: true, children: [
-                rulesNote('No top prize, gold ×'),
+                ExcludeSemantics(child: rulesNote('No top prize, gold ×')),
                 RulesField(
                   value: rules.deadEndGoldMultiplier,
                   label: 'Dead end gold multiplier',
+                  hint: 'no top prize, gold times this',
                   max: 99,
                   onChanged: (v) =>
                       onChanged(rules.copyWith(deadEndGoldMultiplier: v)),
@@ -665,6 +688,25 @@ class _ItemPoolsCardState extends State<ItemPoolsCard> {
   /// Why the last name typed there was not added.
   String? _addError;
 
+  /// Each pool's "Add item" button, so focus can go back to it when its
+  /// text field closes from the keyboard.
+  final Map<Rarity, FocusNode> _addNodes = {
+    for (final r in Rarity.values) r: FocusNode(debugLabel: 'Add ${r.label}'),
+  };
+
+  @override
+  void dispose() {
+    for (final n in _addNodes.values) {
+      n.dispose();
+    }
+    super.dispose();
+  }
+
+  void _focusAdd(Rarity rarity) =>
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _addNodes[rarity]!.requestFocus();
+      });
+
   void _add(Rarity rarity, String name) {
     final next = widget.rules.withPoolItemAdded(rarity, name);
     if (identical(next, widget.rules) && name.trim().isNotEmpty) {
@@ -680,6 +722,7 @@ class _ItemPoolsCardState extends State<ItemPoolsCard> {
       _addError = null;
     });
     if (!identical(next, widget.rules)) widget.onChanged(next);
+    _focusAdd(rarity);
   }
 
   @override
@@ -691,13 +734,20 @@ class _ItemPoolsCardState extends State<ItemPoolsCard> {
           LayoutBuilder(builder: (context, constraints) {
             const gap = 14.0;
             final w = constraints.maxWidth;
-            final n = math.max(1, ((w + gap) / (150 + gap)).floor());
+            // The 150 px column basis grows with the text size.
+            final basis = MediaQuery.textScalerOf(context).scale(150);
+            final n = math.max(1, ((w + gap) / (basis + gap)).floor());
             final col = (w - gap * (n - 1)) / n;
             return CssFlexWrap(
               gap: gap,
               children: [
+                // A focus group each: Tab runs down one pool (its Remove
+                // buttons, then Add item) before the next.
                 for (final r in Rarity.values)
-                  FlexWrapItem(basis: col, grow: 0, child: _column(r)),
+                  FlexWrapItem(
+                      basis: col,
+                      grow: 0,
+                      child: FocusTraversalGroup(child: _column(r))),
               ],
             );
           }),
@@ -719,22 +769,28 @@ class _ItemPoolsCardState extends State<ItemPoolsCard> {
             decoration: BoxDecoration(
               border: Border(bottom: BorderSide(color: rarity.color, width: 2)),
             ),
-            child: Row(
-              children: [
-                RarityDiamond(rarity: rarity, size: 8),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(rarity.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: rulesInter(13,
-                          weight: FontWeight.w700, color: rarity.color)),
-                ),
-                const SizedBox(width: 6),
-                Text('${pool.length}',
-                    key: ValueKey('pool-count-${rarity.name}'),
-                    style: DelveText.mono(12, color: DelveColors.muted)),
-              ],
+            child: Semantics(
+              header: true,
+              label: '${rarity.label}, ${pool.length} '
+                  '${pool.length == 1 ? 'item' : 'items'}',
+              excludeSemantics: true,
+              child: Row(
+                children: [
+                  RarityDiamond(rarity: rarity, size: 8),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(rarity.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: rulesInter(13,
+                            weight: FontWeight.w700, color: rarity.color)),
+                  ),
+                  const SizedBox(width: 6),
+                  Text('${pool.length}',
+                      key: ValueKey('pool-count-${rarity.name}'),
+                      style: DelveText.mono(12, color: DelveColors.muted)),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 8),
@@ -749,6 +805,13 @@ class _ItemPoolsCardState extends State<ItemPoolsCard> {
               key: ValueKey('add-item-field-${rarity.name}'),
               label: 'New ${rarity.label} item',
               onSubmitted: (text) => _add(rarity, text),
+              onEscape: () {
+                setState(() {
+                  _adding = null;
+                  _addError = null;
+                });
+                _focusAdd(rarity);
+              },
               onCancel: () {
                 if (_adding == rarity) {
                   setState(() {
@@ -802,6 +865,9 @@ class _ItemPoolsCardState extends State<ItemPoolsCard> {
 
   Widget _addButton(Rarity rarity) => DelveTapTarget(
         key: ValueKey('add-item-${rarity.name}'),
+        focusNode: _addNodes[rarity],
+        // The dashed border lightens on hover itself.
+        hoverOverlay: false,
         onTap: () => setState(() {
           _adding = rarity;
           _addError = null;
@@ -813,8 +879,8 @@ class _ItemPoolsCardState extends State<ItemPoolsCard> {
             color: state.hovered ? DelveColors.muted : kRulesDashed,
             radius: DelveRadii.toggle,
           ),
-          child: SizedBox(
-            height: 38,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 38),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [

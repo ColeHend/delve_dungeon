@@ -55,6 +55,7 @@ class ToolPalette extends StatelessWidget {
         icon: DelveIcon(tool.icon),
         tooltip: tooltipFor(tool),
         semanticLabel: tool.label,
+        semanticHint: tool.enabled ? null : 'Editing coming later',
         size: dock ? DelveIconButtonSize.dock : DelveIconButtonSize.toolbar,
         color: DelveColors.onSurfaceVariant,
         selected: tool == selected,

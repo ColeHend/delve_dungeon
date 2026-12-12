@@ -63,8 +63,10 @@ class RulesCard extends StatelessWidget {
   /// The 1 px border (the aside's is gold).
   final Color borderColor;
 
+  // A focus group: Tab finishes this card's fields before the next card.
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) => FocusTraversalGroup(
+          child: Container(
         padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
           color: DelveColors.surface,
@@ -90,7 +92,7 @@ class RulesCard extends StatelessWidget {
             ],
           ],
         ),
-      );
+      ));
 }
 
 /// One column of a [RulesTable]: its header, its share of the width (the
@@ -185,15 +187,54 @@ class RulesTable extends StatelessWidget {
         ),
       );
 
+  /// [columns] with each minimum raised to fit its header text at the
+  /// current text size, so a header is never cut: a table too narrow for
+  /// its headers stacks instead.
+  List<RulesColumn> _fitted(BuildContext context) {
+    final style = DelveText.overline(letterSpacing: 1.2);
+    // The row headers (first column) may wrap, but never mid-phrase into
+    // one-word lines: the column fits at least their longest word.
+    final rowHeaderWord = rulesInter(14, weight: FontWeight.w600);
+    var longestWord = 0.0;
+    for (final row in rows) {
+      final first = row.isEmpty ? null : row.first;
+      final text = first is RulesRowHeader
+          ? first.text
+          : (first is Text ? first.data : null);
+      if (text != null) {
+        for (final word in text.split(RegExp(r'\s+'))) {
+          longestWord = math.max(
+              longestWord, rulesTextWidth(context, word, rowHeaderWord));
+        }
+      }
+    }
+    return [
+      for (var i = 0; i < columns.length; i++)
+        RulesColumn(columns[i].header, columns[i].fraction,
+            minWidth: math.max(
+                math.max(
+                    columns[i].minWidth,
+                    rulesTextWidth(
+                            context, columns[i].header.toUpperCase(), style) +
+                        24),
+                i == 0 ? longestWord + 24 : 0)),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
         builder: (context, constraints) {
           // The 1 px border on each side.
           final inner = constraints.maxWidth - 2;
-          final least = columns.fold<double>(0, (sum, c) => sum + c.minWidth);
-          return least <= inner ? _table(inner) : _stacked(context);
+          final fitted = _fitted(context);
+          final least = fitted.fold<double>(0, (sum, c) => sum + c.minWidth);
+          return least <= inner ? _table(fitted, inner) : _stacked(context);
         },
       );
+
+  /// Narrowest a stacked cell may be beside its label: two 44 px fields,
+  /// the dash and their gaps (fields keep their size at any text scale).
+  static const double _stackedCellMin = 112;
 
   /// Too narrow for the columns side by side (a phone; there is no phone
   /// artboard): each row becomes a block with its row header on top and
@@ -226,24 +267,41 @@ class RulesTable extends StatelessWidget {
                   rows[r].first,
                   for (var c = 1; c < rows[r].length; c++) ...[
                     const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        SizedBox(
-                          width: labelWidth + 1,
-                          child: ExcludeSemantics(
-                            child: Text(columns[c].header.toUpperCase(),
-                                maxLines: 1, softWrap: false, style: header),
-                          ),
+                    // The cell sits beside its column's header (text cells
+                    // wrap there), and drops under it only when the room
+                    // left is narrower than a range of two fields (large
+                    // text sizes).
+                    LayoutBuilder(builder: (context, box) {
+                      final label = SizedBox(
+                        width: labelWidth + 1,
+                        child: ExcludeSemantics(
+                          child: Text(columns[c].header.toUpperCase(),
+                              maxLines: 1, softWrap: false, style: header),
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Align(
-                            alignment: AlignmentDirectional.centerStart,
-                            child: rows[r][c],
-                          ),
-                        ),
-                      ],
-                    ),
+                      );
+                      if (box.maxWidth - labelWidth - 13 >= _stackedCellMin) {
+                        return Row(
+                          children: [
+                            label,
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Align(
+                                alignment: AlignmentDirectional.centerStart,
+                                child: rows[r][c],
+                              ),
+                            ),
+                          ],
+                        );
+                      }
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          label,
+                          const SizedBox(height: 4),
+                          rows[r][c]
+                        ],
+                      );
+                    }),
                   ],
                 ],
               ),
@@ -253,7 +311,7 @@ class RulesTable extends StatelessWidget {
     );
   }
 
-  Widget _table(double inner) {
+  Widget _table(List<RulesColumn> columns, double inner) {
     final widths = rulesColumnWidths(columns, inner);
     final header = DelveText.overline(letterSpacing: 1.2);
     return Container(
@@ -313,6 +371,7 @@ class RulesField extends StatelessWidget {
     required this.onChanged,
     this.max = 999,
     this.width = 44,
+    this.hint,
   });
 
   /// The number shown.
@@ -320,6 +379,10 @@ class RulesField extends StatelessWidget {
 
   /// The aria-label, e.g. "Small rooms, minimum".
   final String label;
+
+  /// Read after the value, for text the table shows around the field
+  /// ("loot score points" for "+ [3] score").
+  final String? hint;
 
   /// Called with each typed number.
   final ValueChanged<int> onChanged;
@@ -337,6 +400,7 @@ class RulesField extends StatelessWidget {
         min: 0,
         max: max,
         semanticLabel: label,
+        semanticHint: hint,
         width: width,
         compact: true,
       );
@@ -363,7 +427,9 @@ class RulesFixedField extends StatelessWidget {
         child: ExcludeSemantics(
           child: Container(
             width: 44,
-            height: 30,
+            // 30 px, grown with the text size like DelveNumberField's.
+            height: math.max(
+                30.0, MediaQuery.textScalerOf(context).scale(13) * 1.32 + 6),
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: DelveColors.surfaceSunken,
@@ -411,26 +477,17 @@ class RulesRange extends StatelessWidget {
   /// `flex-wrap: wrap`).
   final bool wrap;
 
+  // One line while it fits (a Wrap is as wide as its line, like a
+  // min-size Row); when the cell is too narrow (large text), the rest
+  // goes on a second line instead of overflowing. [wrap] keeps the old
+  // name for rows the design itself lets wrap.
   @override
-  Widget build(BuildContext context) {
-    if (wrap) {
-      return Wrap(
+  Widget build(BuildContext context) => Wrap(
         spacing: 6,
         runSpacing: 6,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: children,
       );
-    }
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (var i = 0; i < children.length; i++) ...[
-          if (i > 0) const SizedBox(width: 6),
-          children[i],
-        ],
-      ],
-    );
-  }
 }
 
 /// A rarity name with its 8 px diamond, gap 8, 600 in the rarity colour
@@ -546,6 +603,8 @@ class _RulesMenuButtonState<T> extends State<RulesMenuButton<T>> {
                 ? DelveColors.controlRaised
                 : const Color(0x00000000)),
         overlayColor: const WidgetStatePropertyAll(Color(0x00000000)),
+        // Material menus show the click cursor on the web only.
+        mouseCursor: const WidgetStatePropertyAll(SystemMouseCursors.click),
         shape: const WidgetStatePropertyAll(RoundedRectangleBorder(
             borderRadius: BorderRadius.all(Radius.circular(DelveRadii.small)))),
         visualDensity: VisualDensity.standard,
@@ -574,21 +633,24 @@ class _RulesMenuButtonState<T> extends State<RulesMenuButton<T>> {
           for (var i = 0; i < widget.options.length; i++)
             _option(i, widget.options[i]),
         ],
-        builder: (context, controller, _) => Semantics(
+        builder: (context, controller, _) => DelveTapTarget(
+          onTap: _toggle,
+          semanticLabel: widget.semanticLabel,
           expanded: controller.isOpen,
-          child: DelveTapTarget(
-            onTap: _toggle,
-            semanticLabel: widget.semanticLabel,
-            focusRadius: DelveRadii.toggleDesktop,
-            builder: widget.buttonBuilder,
-          ),
+          // The menu buttons fill on hover themselves.
+          hoverOverlay: false,
+          focusRadius: DelveRadii.toggleDesktop,
+          builder: widget.buttonBuilder,
         ),
       );
 
   Widget _option(int i, RulesMenuOption<T> o) {
     final selected = o.value == widget.selected;
-    return Semantics(
+    // One node per row, carrying which option is current.
+    return MergeSemantics(
+        child: Semantics(
       selected: selected,
+      inMutuallyExclusiveGroup: true,
       child: MenuItemButton(
         key: widget.optionKeyPrefix == null
             ? null
@@ -612,7 +674,7 @@ class _RulesMenuButtonState<T> extends State<RulesMenuButton<T>> {
                 weight: FontWeight.w600,
                 color: o.rarity?.color ?? DelveColors.onSurface)),
       ),
-    );
+    ));
   }
 }
 
@@ -697,12 +759,15 @@ class RulesBrassButton extends StatelessWidget {
         enabled: onPressed != null,
         child: DelveTapTarget(
           onTap: onPressed,
+          // The fill lightens on hover itself.
+          hoverOverlay: false,
           focusRadius: DelveRadii.controlLarge,
+          // 44 px at least; large text wraps the label to a second line.
           builder: (context, state) => AnimatedContainer(
             duration: const Duration(milliseconds: 120),
-            height: 44,
+            constraints: const BoxConstraints(minHeight: 44),
             alignment: Alignment.center,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
             decoration: BoxDecoration(
               color: state.hovered || state.pressed
                   ? DelveColors.primaryHover
@@ -710,8 +775,9 @@ class RulesBrassButton extends StatelessWidget {
               borderRadius: BorderRadius.circular(DelveRadii.controlLarge),
             ),
             child: Text(label,
-                maxLines: 1,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
                 style: rulesInter(14,
                     weight: FontWeight.w700, color: DelveColors.onPrimary)),
           ),
@@ -753,10 +819,12 @@ class RulesNotice extends StatelessWidget {
                 for (final (label, onTap) in actions)
                   DelveTapTarget(
                     onTap: onTap,
+                    hoverOverlay: false,
                     focusRadius: DelveRadii.small,
                     builder: (context, state) => Container(
-                      height: 30,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      constraints: const BoxConstraints(minHeight: 30),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 2),
                       decoration: BoxDecoration(
                         color: state.hovered || state.pressed
                             ? DelveColors.primaryTint
@@ -766,6 +834,7 @@ class RulesNotice extends StatelessWidget {
                       ),
                       child: Center(
                         widthFactor: 1,
+                        heightFactor: 1,
                         child: Text(label,
                             style: rulesInter(12,
                                 weight: FontWeight.w600,
@@ -790,6 +859,7 @@ class RulesTextInput extends StatefulWidget {
     required this.label,
     required this.onSubmitted,
     required this.onCancel,
+    this.onEscape,
   });
 
   /// Its accessible name, e.g. "New Common item".
@@ -798,8 +868,13 @@ class RulesTextInput extends StatefulWidget {
   /// Called with the text on Enter.
   final ValueChanged<String> onSubmitted;
 
-  /// Called on Escape, or when focus leaves an empty input.
+  /// Called when focus leaves an empty input, and on Escape unless
+  /// [onEscape] is given.
   final VoidCallback onCancel;
+
+  /// Called on Escape instead of [onCancel] (focus is still in the field,
+  /// so the caller can hand it back to the button that opened it).
+  final VoidCallback? onEscape;
 
   @override
   State<RulesTextInput> createState() => _RulesTextInputState();
@@ -813,6 +888,11 @@ class _RulesTextInputState extends State<RulesTextInput> {
   void initState() {
     super.initState();
     _focus.addListener(_onFocus);
+    // TextField.autofocus does nothing while another node has focus (the
+    // field just edited, or the Add item button being replaced), so ask.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.requestFocus();
+    });
   }
 
   void _onFocus() {
@@ -834,13 +914,14 @@ class _RulesTextInputState extends State<RulesTextInput> {
   @override
   Widget build(BuildContext context) => CallbackShortcuts(
         bindings: {
-          const SingleActivator(LogicalKeyboardKey.escape): widget.onCancel,
+          const SingleActivator(LogicalKeyboardKey.escape):
+              widget.onEscape ?? widget.onCancel,
         },
         child: DelveFocusRing(
           focused: _focus.hasFocus,
           radius: DelveRadii.toggle,
           child: Container(
-            height: 38,
+            constraints: const BoxConstraints(minHeight: 38),
             padding: const EdgeInsets.symmetric(horizontal: 10),
             alignment: Alignment.centerLeft,
             decoration: BoxDecoration(

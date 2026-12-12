@@ -155,58 +155,78 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        height: 57,
+        // A minimum: at large text sizes the title takes two lines.
+        constraints: const BoxConstraints(minHeight: 57),
         padding: const EdgeInsets.symmetric(horizontal: 6),
         decoration: const BoxDecoration(
           border: Border(bottom: BorderSide(color: DelveColors.hairline)),
         ),
-        child: Row(
-          children: [
-            if (canClose) ...[
-              DelveIconButton(
-                key: const ValueKey('new-dungeon-close'),
-                icon: const DelveIcon(DelveIcons.close),
-                tooltip: 'Close',
-                size: DelveIconButtonSize.phone,
-                onPressed: onClose,
-              ),
-              const SizedBox(width: 4),
-            ] else
-              // 6 px header padding + 10 = a 16 px inset, the body's margin.
-              const SizedBox(width: 10),
-            Expanded(
-              child: Semantics(
-                header: true,
-                child: Text(
-                  'New dungeon',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleLarge,
+        child: LayoutBuilder(builder: (context, box) {
+          final width = box.maxWidth;
+          return Row(
+            children: [
+              if (canClose) ...[
+                DelveIconButton(
+                  key: const ValueKey('new-dungeon-close'),
+                  icon: const DelveIcon(DelveIcons.close),
+                  tooltip: 'Close',
+                  size: DelveIconButtonSize.phone,
+                  onPressed: onClose,
                 ),
-              ),
-            ),
-            // The brass "House rules" link (line 23): 44 px high, padding
-            // 0 12, 14/600, #E2A84B lightening to #F2C67D on hover.
-            if (onHouseRules != null)
-              DelveTapTarget(
-                key: const ValueKey('new-dungeon-house-rules'),
-                onTap: onHouseRules,
-                focusRadius: DelveRadii.controlLarge,
-                builder: (context, state) => Container(
-                  height: 44,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  alignment: Alignment.center,
+                const SizedBox(width: 4),
+              ] else
+                // 6 px header padding + 10 = a 16 px inset, the body's margin.
+                const SizedBox(width: 10),
+              Expanded(
+                child: Semantics(
+                  header: true,
                   child: Text(
-                    'House rules',
-                    style: Theme.of(context).textTheme.titleSmall!.copyWith(
-                        color: state.hovered || state.pressed
-                            ? DelveColors.primaryHover
-                            : DelveColors.primary),
+                    'New dungeon',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleLarge,
                   ),
                 ),
               ),
-          ],
-        ),
+              // The brass "House rules" link (line 23): 44 px high, padding
+              // 0 12, 14/600, #E2A84B lightening to #F2C67D on hover.
+              if (onHouseRules != null)
+                // At most 40% of the header, so at large text sizes the link
+                // wraps too and the title keeps room for whole words (at
+                // normal size it is far narrower and sits at the right edge).
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: width * 0.4),
+                  child: DelveTapTarget(
+                    key: const ValueKey('new-dungeon-house-rules'),
+                    onTap: onHouseRules,
+                    // A text link: read as a link, and it draws its own hover.
+                    link: true,
+                    hoverOverlay: false,
+                    focusRadius: DelveRadii.controlLarge,
+                    builder: (context, state) => Container(
+                      constraints: const BoxConstraints(minHeight: 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      // Sized to the text (not the cap), centred vertically.
+                      child: Center(
+                        widthFactor: 1,
+                        child: Text(
+                          'House rules',
+                          textAlign: TextAlign.end,
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleSmall!
+                              .copyWith(
+                                  color: state.hovered || state.pressed
+                                      ? DelveColors.primaryHover
+                                      : DelveColors.primary),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          );
+        }),
       );
 }
 
@@ -267,6 +287,7 @@ class _Settings extends StatelessWidget {
           '${p.size.label} · ${band.roomsLabel} rooms · '
           '${band.itemsLabel} items',
           key: const ValueKey('size-caption'),
+          semanticsLabel: sizeCaptionSpoken(p.size, band),
           style: DelveText.mono(12.5, color: DelveColors.onSurfaceVariant),
         ),
         gap,
@@ -443,7 +464,11 @@ class _Footer extends StatelessWidget {
                           Text('LOOT PREVIEW',
                               style: DelveText.overline(letterSpacing: 1.2)),
                           const SizedBox(height: 3),
-                          Row(
+                          // A Wrap, so at large text sizes the rarity
+                          // drops under the score instead of shrinking to
+                          // nothing.
+                          Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               Text('${preview.score}',
                                   key: NewDungeonScreen.scoreKey,
@@ -459,26 +484,32 @@ class _Footer extends StatelessWidget {
                                           color: DelveColors.onSurfaceVariant)),
                               // gap 8 + the gem's 4 px left margin.
                               const SizedBox(width: 12),
-                              RarityDiamond(
-                                rarity: top,
-                                size: 8,
-                                color: dead ? DelveColors.disabledGem : null,
-                              ),
-                              const SizedBox(width: 8),
-                              Flexible(
-                                child: Text(
-                                  dead ? 'No top prize' : top.label,
-                                  key: const ValueKey('preview-rarity'),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .titleSmall!
-                                      .copyWith(
-                                          color: dead
-                                              ? DelveColors.muted
-                                              : top.color),
-                                ),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  RarityDiamond(
+                                    rarity: top,
+                                    size: 8,
+                                    color:
+                                        dead ? DelveColors.disabledGem : null,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Flexible(
+                                    child: Text(
+                                      dead ? 'No top prize' : top.label,
+                                      key: const ValueKey('preview-rarity'),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleSmall!
+                                          .copyWith(
+                                              color: dead
+                                                  ? DelveColors.muted
+                                                  : top.color),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
