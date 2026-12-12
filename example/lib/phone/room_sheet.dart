@@ -141,16 +141,20 @@ class _RoomSheetState extends State<RoomSheet>
     final dungeon = _dungeon;
     final n = _room;
     if (dungeon == null || n == null) return const SizedBox.shrink();
-    Widget sheet = DelveSheetSurface(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 18),
-      child: SingleChildScrollView(
-        child: phoneRoomDetail(session, dungeon, n),
+    // Always wrapped, with the bottom padding removed only while the
+    // keyboard is up: adding the MediaQuery when the keyboard opened would
+    // change the tree above the DM notes field, remount it, and drop its
+    // focus (closing the keyboard again).
+    final sheet = MediaQuery.removeViewPadding(
+      context: context,
+      removeBottom: keyboard > 0,
+      child: DelveSheetSurface(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 18),
+        child: SingleChildScrollView(
+          child: phoneRoomDetail(session, dungeon, n),
+        ),
       ),
     );
-    if (keyboard > 0) {
-      sheet = MediaQuery.removeViewPadding(
-          context: context, removeBottom: true, child: sheet);
-    }
     return Padding(
       padding: EdgeInsets.only(bottom: keyboard),
       child: SizedBox(

@@ -344,6 +344,35 @@ void main() {
     });
   }
 
+  testWidgets('DM notes keep focus and text when the keyboard opens',
+      (tester) async {
+    // On a device the keyboard opens after the tap: the inset arrives once
+    // the field already has focus. The sheet must not remount the field.
+    const size = Size(390, 844);
+    final h = await _pump(tester, size);
+    await _tapRoom(tester, 5);
+    final field =
+        find.descendant(of: _roomDetail, matching: find.byType(EditableText));
+    await tester.ensureVisible(field);
+    await tester.pumpAndSettle();
+    await tester.tap(field);
+    await tester.pump();
+    await tester.enterText(field, 'Two ghouls');
+    await tester.pump();
+    final state = tester.state<EditableTextState>(field);
+    expect(state.widget.focusNode.hasFocus, isTrue);
+
+    tester.view.viewInsets = FakeViewPadding(bottom: size.height * 0.4);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+    // The same field, still focused, still holding the text.
+    expect(tester.state<EditableTextState>(field), same(state));
+    expect(state.widget.focusNode.hasFocus, isTrue);
+    expect(state.textEditingValue.text, 'Two ghouls');
+    expect(h.session.notes[5], 'Two ghouls');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('More menu House rules row opens the page', (tester) async {
     final semantics = tester.ensureSemantics();
     final h = await _pump(tester, const Size(390, 844));
