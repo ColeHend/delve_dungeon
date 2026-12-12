@@ -4,6 +4,7 @@ import 'package:delve_dungeon_example/app/session.dart';
 import 'package:delve_dungeon_example/app/share_actions.dart';
 import 'package:delve_dungeon_example/phone/map_screen.dart';
 import 'package:delve_dungeon_example/phone/more_menu.dart';
+import 'package:delve_dungeon_example/rules/house_rules_screen.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -342,6 +343,26 @@ void main() {
       semantics.dispose();
     });
   }
+
+  testWidgets('More menu House rules row opens the page', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final h = await _pump(tester, const Size(390, 844));
+    await _tapLabel(tester, 'More actions');
+    final row = find.byKey(const ValueKey('more-house-rules'));
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    expect(find.text('House rules'), findsOneWidget);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(find.byType(MoreMenu), findsNothing);
+    expect(find.byType(HouseRulesScreen), findsOneWidget);
+    await _tapLabel(tester, 'Back');
+    expect(find.byType(HouseRulesScreen), findsNothing);
+    expect(find.byType(PhoneMapScreen), findsOneWidget);
+    expect(h.backs, 0);
+    expect(tester.takeException(), isNull);
+    semantics.dispose();
+  });
 
   testWidgets('More menu share rows at 390x844', (tester) async {
     final semantics = tester.ensureSemantics();

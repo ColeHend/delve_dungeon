@@ -7,6 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../app/exporter.dart';
 import '../app/session.dart';
 import '../app/share_actions.dart';
+import '../rules/house_rules_screen.dart';
 
 /// Label of the More menu's map image row: "Share map image" where the
 /// image goes to the share sheet (Android, iOS), else "Save map PNG".
@@ -17,8 +18,9 @@ String mapImageRowLabel() => PlatformMapExporter.sharesOn(defaultTargetPlatform)
 
 /// Opens the phone map's "More actions" menu (the header's ⋯ button in
 /// Phone-Map.dc.html): a small sheet with Copy seed, Copy / Paste share
-/// code, Share map image (Save map PNG off Android and iOS), Map style and
-/// Show coordinates.
+/// code, Share map image (Save map PNG off Android and iOS), Map style,
+/// Show coordinates and House rules (which opens the House rules page,
+/// [openHouseRules]).
 ///
 /// The share-code and image rows close the sheet first, then run their
 /// action (app/share_actions.dart) against [context], which stays mounted.
@@ -43,6 +45,7 @@ Future<void> showMoreMenu(BuildContext context) {
       onCopyShareCode: () => copyShareCode(context, session),
       onPasteShareCode: () => pasteShareCode(context, session),
       onSaveMapImage: () => saveMapPng(context, session, exporter),
+      onHouseRules: () => openHouseRules(context),
     ),
   );
 }
@@ -65,6 +68,7 @@ class MoreMenu extends StatelessWidget {
     this.onCopyShareCode,
     this.onPasteShareCode,
     this.onSaveMapImage,
+    this.onHouseRules,
   });
 
   /// The session the rows act on.
@@ -81,6 +85,9 @@ class MoreMenu extends StatelessWidget {
 
   /// "Share map image" / "Save map PNG" ([mapImageRowLabel]).
   final VoidCallback? onSaveMapImage;
+
+  /// "House rules".
+  final VoidCallback? onHouseRules;
 
   /// Closes the sheet, then runs [action].
   Future<void> _closeThen(BuildContext context, VoidCallback action) async {
@@ -184,7 +191,14 @@ class MoreMenu extends StatelessWidget {
                 onTap: () =>
                     session.setPhoneCoordinates(!session.phoneCoordinates),
               ),
-              // House rules goes here (a later phase).
+              if (onHouseRules != null)
+                _MenuRow(
+                  key: const ValueKey('more-house-rules'),
+                  label: 'House rules',
+                  trailing: const DelveIcon(DelveIcons.chevronRight,
+                      size: 18, color: DelveColors.muted),
+                  onTap: () => _closeThen(context, onHouseRules!),
+                ),
             ],
           ));
         },

@@ -10,6 +10,7 @@ import 'package:delve_dungeon_example/phone/loot_sheet.dart';
 import 'package:delve_dungeon_example/phone/map_screen.dart';
 import 'package:delve_dungeon_example/phone/new_dungeon_screen.dart';
 import 'package:delve_dungeon_example/phone/phone_flow.dart';
+import 'package:delve_dungeon_example/rules/house_rules_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -106,6 +107,92 @@ Future<void> exerciseApp(WidgetTester tester) async {
 }
 
 // ---------------------------------------------------------------------------
+// House rules (Rules.dc.html), from either layout.
+
+final _rulesScreen = find.byType(HouseRulesScreen);
+
+/// Opens House rules: the desktop nav tab, or on the phone the map's More
+/// menu row (the New dungeon form's header link when the form is showing).
+Future<void> openHouseRulesPage(WidgetTester tester) async {
+  if (find.byType(EditorScreen).evaluate().isNotEmpty) {
+    await tester.tap(find.bySemanticsLabel('House rules'));
+  } else if (find.byType(PhoneMapScreen).evaluate().isNotEmpty) {
+    await tester.tap(find.bySemanticsLabel('More actions'));
+    await tester.pumpAndSettle();
+    final row = find.byKey(const ValueKey('more-house-rules'));
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    await tester.tap(row);
+  } else {
+    await tester.tap(find.byKey(const ValueKey('new-dungeon-house-rules')));
+  }
+  await tester.pumpAndSettle();
+  expect(_rulesScreen, findsOneWidget);
+}
+
+/// Leaves House rules by its Dungeons tab (desktop) or Back (phone).
+Future<void> leaveHouseRulesPage(WidgetTester tester) async {
+  final tab = find.bySemanticsLabel('Dungeons');
+  await tester
+      .tap(tab.evaluate().isNotEmpty ? tab : find.bySemanticsLabel('Back'));
+  await tester.pumpAndSettle();
+}
+
+/// Scrolls the House rules body to [finder] and taps it.
+Future<void> tapOnRulesPage(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+/// Types [text] into the House rules field labelled [label].
+Future<void> enterOnRulesPage(
+    WidgetTester tester, String label, String text) async {
+  final field = find.bySemanticsLabel(label);
+  await tester.ensureVisible(field);
+  await tester.pumpAndSettle();
+  await tester.enterText(field, text);
+  await tester.pumpAndSettle();
+}
+
+/// The gold [d] should hold under [goldPerCrPerRoom].
+int expectedGold(Dungeon d, int goldPerCrPerRoom, HouseRules rules) =>
+    d.params.cr *
+    d.layout.placedRooms *
+    goldPerCrPerRoom *
+    (d.params.deadEnd ? rules.deadEndGoldMultiplier : 1);
+
+/// House rules round trip: Gold per CR per room 40, Save, back to the
+/// dungeon (same seed and summary, gold follows), then Reset to defaults
+/// and Save again so the session ends on the default rules.
+Future<void> exerciseHouseRules(
+    WidgetTester tester, DungeonSession session) async {
+  final params = session.params;
+  final summary = session.dungeon.summary;
+  await openHouseRulesPage(tester);
+  await enterOnRulesPage(tester, 'Gold per CR per room', '40');
+  await tapOnRulesPage(tester, find.text('Save rules'));
+  expect(find.text(kRulesSaved), findsOneWidget);
+  expect(session.rules.goldPerCrPerRoom, 40);
+  await leaveHouseRulesPage(tester);
+  expect(_rulesScreen, findsNothing);
+  expect(session.params.seed, params.seed);
+  expect(session.dungeon.summary, summary);
+  expect(session.dungeon.loot.gold,
+      expectedGold(session.dungeon, 40, session.rules));
+
+  await openHouseRulesPage(tester);
+  await tapOnRulesPage(tester, find.text('Reset to defaults'));
+  await tapOnRulesPage(tester, find.text('Save rules'));
+  expect(session.rules, HouseRules.defaults());
+  await leaveHouseRulesPage(tester);
+  expect(_rulesScreen, findsNothing);
+  expect(session.dungeon.loot.gold,
+      expectedGold(session.dungeon, 25, session.rules));
+}
+
+// ---------------------------------------------------------------------------
 // Phone flow (Phone-Generate -> Phone-Map -> Phone-Room / Phone-Loot).
 
 final _phoneFlow = find.byType(PhoneFlow);
@@ -133,8 +220,8 @@ Future<void> _tapInForm(WidgetTester tester, Finder finder) async {
 
 /// Form -> Generate -> map -> a room -> close it -> loot sheet -> Reroll ->
 /// system back twice (sheet, then map) -> the form -> Close -> the map ->
-/// the More menu's share-code round trip and (with a [FakeMapExporter])
-/// the map image.
+/// the More menu's share-code round trip, (with a [FakeMapExporter]) the
+/// map image, and the House rules round trip ([exerciseHouseRules]).
 Future<void> exercisePhoneFlow(WidgetTester tester) async {
   final semantics = tester.ensureSemantics();
   expect(_phoneFlow, findsOneWidget);
@@ -219,6 +306,7 @@ Future<void> exercisePhoneFlow(WidgetTester tester) async {
   expect(session.params, params);
 
   await _phoneExport(tester, session);
+  await exerciseHouseRules(tester, session);
 
   expect(tester.takeException(), isNull);
   semantics.dispose();
@@ -367,8 +455,8 @@ void _unfocus(WidgetTester tester) =>
 /// Drives the desktop [EditorScreen] at the current window size: every
 /// generator control, a map room and the inspector, zoom, the seed chip,
 /// Undo / Redo and Generate, checking the meta line after each change; then
-/// the Export menu's share-code round trip and (with a [FakeMapExporter])
-/// Save map PNG.
+/// the Export menu's share-code round trip, (with a [FakeMapExporter])
+/// Save map PNG, and the House rules round trip ([exerciseHouseRules]).
 Future<void> exerciseDesktopFlow(WidgetTester tester) async {
   final semantics = tester.ensureSemantics();
   expect(_editor, findsOneWidget);
@@ -624,6 +712,8 @@ Future<void> exerciseDesktopFlow(WidgetTester tester) async {
         mapFileName(_session(tester).dungeon.name));
     expect(find.text(kMapSaved), findsOneWidget);
   }
+
+  await exerciseHouseRules(tester, session);
 
   expect(tester.takeException(), isNull);
   semantics.dispose();

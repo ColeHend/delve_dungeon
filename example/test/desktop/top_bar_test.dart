@@ -82,6 +82,40 @@ void main() {
     expect(find.text('Copy share code'), findsOneWidget);
   });
 
+  testWidgets('RulesTopBar: House rules current, Dungeons leaves',
+      (tester) async {
+    final semantics = tester.ensureSemantics();
+    tester.view.physicalSize = const Size(1440, 940);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var left = 0;
+    await tester.pumpWidget(MaterialApp(
+      theme: delveTheme(density: DelveDensity.desktop),
+      home: Scaffold(
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [RulesTopBar(onDungeons: () => left++)],
+        ),
+      ),
+    ));
+    expect(find.text('Delve'), findsOneWidget);
+    expect(tester.getSemantics(_label('House rules')),
+        isSemantics(isSelected: true));
+    expect(tester.getSemantics(_label('Dungeons')),
+        isSemantics(isButton: true, isEnabled: true, isSelected: false));
+    expect(find.text('Export'), findsNothing);
+    expect(find.byTooltip(kComingLaterTooltip), findsNothing);
+    // Rules.dc.html line 27: 10 + 36 px tabs + 10 + 1 px border.
+    expect(tester.getSize(find.byType(RulesTopBar)).height, 57);
+    expect(tester.getTopLeft(find.text('Dungeons')).dx,
+        greaterThan(tester.getTopRight(find.text('Delve')).dx + 24));
+    await tester.tap(find.text('Dungeons'));
+    expect(left, 1);
+    await tester.tap(find.text('House rules'));
+    expect(left, 1);
+    semantics.dispose();
+  });
+
   testWidgets('Export menu: each item runs once and closes the menu',
       (tester) async {
     final semantics = tester.ensureSemantics();

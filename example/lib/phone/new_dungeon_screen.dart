@@ -14,13 +14,15 @@ import 'grid_sheet.dart';
 class NewDungeonScreen extends StatefulWidget {
   /// A form starting from [initial]. [canClose] shows the Close button,
   /// which calls [onClose]; Generate dungeon calls [onGenerate] with the
-  /// draft.
+  /// draft. [onHouseRules], when given, adds the header's brass "House
+  /// rules" link.
   const NewDungeonScreen({
     super.key,
     required this.initial,
     required this.canClose,
     required this.onClose,
     required this.onGenerate,
+    this.onHouseRules,
   });
 
   /// Settings the draft starts from: the live dungeon's.
@@ -34,6 +36,10 @@ class NewDungeonScreen extends StatefulWidget {
 
   /// Generate dungeon, with the draft's settings.
   final ValueChanged<DungeonParams> onGenerate;
+
+  /// The header's "House rules" link (Phone-Generate.dc.html line 23), or
+  /// null for none.
+  final VoidCallback? onHouseRules;
 
   /// Key of the scrolling body (tests scroll it).
   static const bodyKey = ValueKey('new-dungeon-body');
@@ -50,6 +56,21 @@ class NewDungeonScreen extends StatefulWidget {
 
 class _NewDungeonScreenState extends State<NewDungeonScreen> {
   late DungeonParams _draft = widget.initial;
+
+  /// The rules the draft was last fitted to. Saving house rules (from this
+  /// form's own link) can move a band without changing the session's
+  /// params, so the draft is re-clamped here too.
+  HouseRules? _rules;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final rules = DungeonScope.of(context).rules;
+    if (_rules != null && rules != _rules) {
+      _draft = _draft.withSize(_draft.size, rules);
+    }
+    _rules = rules;
+  }
 
   @override
   void didUpdateWidget(NewDungeonScreen old) {
@@ -87,7 +108,11 @@ class _NewDungeonScreenState extends State<NewDungeonScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _Header(canClose: widget.canClose, onClose: _close),
+            _Header(
+              canClose: widget.canClose,
+              onClose: _close,
+              onHouseRules: widget.onHouseRules,
+            ),
             Expanded(
               child: SingleChildScrollView(
                 key: NewDungeonScreen.bodyKey,
@@ -118,10 +143,15 @@ class _NewDungeonScreenState extends State<NewDungeonScreen> {
 /// #1D2534 bottom border. The CSS box is content-box, so the border adds
 /// to the 56 px (57 in all), as in the map header (60 + 1).
 class _Header extends StatelessWidget {
-  const _Header({required this.canClose, required this.onClose});
+  const _Header({
+    required this.canClose,
+    required this.onClose,
+    required this.onHouseRules,
+  });
 
   final bool canClose;
   final VoidCallback onClose;
+  final VoidCallback? onHouseRules;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -155,9 +185,26 @@ class _Header extends StatelessWidget {
                 ),
               ),
             ),
-            // Phase 5: the brass "House rules" link (Phone-Generate.dc.html
-            // line 23, 44 px high, padding 0 12, 14/600) goes here and opens
-            // the Rules page.
+            // The brass "House rules" link (line 23): 44 px high, padding
+            // 0 12, 14/600, #E2A84B lightening to #F2C67D on hover.
+            if (onHouseRules != null)
+              DelveTapTarget(
+                key: const ValueKey('new-dungeon-house-rules'),
+                onTap: onHouseRules,
+                focusRadius: DelveRadii.controlLarge,
+                builder: (context, state) => Container(
+                  height: 44,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  alignment: Alignment.center,
+                  child: Text(
+                    'House rules',
+                    style: Theme.of(context).textTheme.titleSmall!.copyWith(
+                        color: state.hovered || state.pressed
+                            ? DelveColors.primaryHover
+                            : DelveColors.primary),
+                  ),
+                ),
+              ),
           ],
         ),
       );

@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
 
 import '../app/session.dart';
+import '../rules/house_rules_screen.dart';
 import 'map_screen.dart';
 import 'new_dungeon_screen.dart';
 
 /// The phone flow (Phone-Generate.dc.html -> Phone-Map.dc.html): a nested
 /// [Navigator] holding the New dungeon form and, once a dungeon has been
 /// generated, the map on top of it.
+///
+/// The form's "House rules" link opens the House rules page over the whole
+/// app ([openHouseRules]); generating from there shows the map.
 ///
 /// System back pops inside it ([NavigatorPopHandler]): from the map (after
 /// its own sheets have closed) back to the form; from the form it falls
@@ -33,7 +37,7 @@ class _PhoneFlowState extends State<PhoneFlow> {
   late bool _showMap = DungeonScope.read(context).started;
 
   void _setShowMap(bool show) {
-    if (show == _showMap) return;
+    if (!mounted || show == _showMap) return;
     setState(() => _showMap = show);
   }
 
@@ -51,6 +55,10 @@ class _PhoneFlowState extends State<PhoneFlow> {
               initial: session.params,
               canClose: session.started,
               onClose: () => _setShowMap(true),
+              // "Generate with these rules" on the Rules page leaves it
+              // with a new dungeon: show it.
+              onHouseRules: () =>
+                  openHouseRules(context, onGenerated: () => _setShowMap(true)),
               onGenerate: (draft) {
                 session.generate(draft);
                 _setShowMap(true);

@@ -94,6 +94,56 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  test('house rules round trip through the store', () async {
+    final store = MemoryPrefsStore();
+    final first = await DelvePrefs.load(store);
+    expect(first.rules, HouseRules.defaults());
+    expect(store.values, isEmpty);
+    final custom = HouseRules.defaults()
+        .copyWith(goldPerCrPerRoom: 40, bossBonus: 5)
+        .withPoolItemAdded(Rarity.rare, 'Wand of Wonder');
+    await first.setRules(custom);
+    expect(first.rules, custom);
+    expect(store.values[DelvePrefs.rulesKey], isNotNull);
+    expect((await DelvePrefs.load(store)).rules, custom);
+  });
+
+  test('unreadable or unusable saved rules fall back to the defaults',
+      () async {
+    for (final saved in [
+      'not json',
+      '[1, 2]',
+      '{"sizes": {"small": {"minRooms": 5, "maxRooms": 4}}}',
+      '{"goldPerCrPerRoom": 999999}',
+    ]) {
+      final prefs =
+          await DelvePrefs.load(MemoryPrefsStore({DelvePrefs.rulesKey: saved}));
+      expect(prefs.rules, HouseRules.defaults(), reason: saved);
+    }
+    // Missing keys fall back one by one (HouseRules.fromJson).
+    final partial = await DelvePrefs.load(
+        MemoryPrefsStore({DelvePrefs.rulesKey: '{"goldPerCrPerRoom": 30}'}));
+    expect(partial.rules, HouseRules.defaults().copyWith(goldPerCrPerRoom: 30));
+    final broken = await DelvePrefs.load(_BrokenStore());
+    expect(broken.rules, HouseRules.defaults());
+    await broken.setRules(partial.rules);
+    expect(broken.rules, partial.rules);
+  });
+
+  testWidgets('DelveDemo starts with the saved rules', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final store = MemoryPrefsStore();
+    final rules = HouseRules.defaults().copyWith(goldPerCrPerRoom: 40);
+    await (await DelvePrefs.load(store)).setRules(rules);
+    await tester.pumpWidget(DelveDemo(prefs: await DelvePrefs.load(store)));
+    await tester.pumpAndSettle();
+    final session = DungeonScope.read(tester.element(find.byType(Navigator)));
+    expect(session.rules, rules);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('DelveDemo without prefs saves nothing', (tester) async {
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1;

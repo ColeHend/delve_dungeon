@@ -1,16 +1,20 @@
 import 'package:delve_dungeon_example/desktop/editor_screen.dart';
 import 'package:delve_dungeon_example/main.dart';
 import 'package:delve_dungeon_example/phone/new_dungeon_screen.dart';
+import 'package:delve_dungeon_example/rules/house_rules_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../test/support/fonts.dart';
 
 // The screens are built from the design kit only: no stock Material
 // controls that the design replaces. Checked on the phone flow (form, grid
-// sheet, map, room sheet, loot sheet, More menu) and in the desktop editor
+// sheet, map, room sheet, loot sheet, More menu), in the desktop editor
 // at 1280x800 (three columns) and 1024x768 (inspector under the map), on
-// both inspector tabs, with every scroll view scrolled through.
+// both inspector tabs, and on the House rules page (desktop and phone, its
+// menus and the discard dialog open), with every scroll view scrolled
+// through.
 
 void main() {
   setUpAll(loadBundledFonts);
@@ -27,6 +31,15 @@ void main() {
     'ListTile': find.byType(ListTile),
     'IconButton': find.byType(IconButton),
     'Switch': find.byWidgetPredicate((w) => generic(w, 'Switch')),
+    'DropdownButton':
+        find.byWidgetPredicate((w) => generic(w, 'DropdownButton')),
+    'DropdownMenu': find.byWidgetPredicate((w) => generic(w, 'DropdownMenu')),
+    'PopupMenuButton':
+        find.byWidgetPredicate((w) => generic(w, 'PopupMenuButton')),
+    'DataTable': find.byType(DataTable),
+    'Table': find.byType(Table),
+    'AlertDialog': find.byType(AlertDialog),
+    'TextFormField': find.byType(TextFormField),
   };
 
   void check(String where) {
@@ -130,6 +143,55 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('room-detail-1')), findsOneWidget);
       await scrollColumns('on the Rooms tab');
+      semantics.dispose();
+    });
+  }
+
+  for (final size in const [Size(1280, 800), Size(360, 800)]) {
+    final name = '${size.width.toInt()}x${size.height.toInt()}';
+    testWidgets('no stock widgets on the House rules page at $name',
+        (tester) async {
+      setSize(tester, size);
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(const DelveDemo());
+      await tester.pumpAndSettle();
+      openHouseRules(tester.element(find.byType(Navigator).first));
+      await tester.pumpAndSettle();
+      await scrollThrough(tester, 'on the House rules page',
+          of: find.byKey(HouseRulesScreen.bodyKey));
+
+      // A cap menu and the aside's menus, open.
+      for (final label in [
+        'Cap for CR 1 to 4: Rare',
+        RegExp(r'^Size: '),
+        RegExp(r'^Modifiers: '),
+      ]) {
+        final button = find.bySemanticsLabel(label);
+        await tester.ensureVisible(button);
+        await tester.pumpAndSettle();
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        check('with the $label menu open');
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+      }
+
+      // An item being added, an invalid draft, then the discard dialog.
+      final add = find.bySemanticsLabel('Add Common item');
+      await tester.ensureVisible(add);
+      await tester.pumpAndSettle();
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      check('while adding an item');
+      final field = find.bySemanticsLabel('Small rooms, minimum');
+      await tester.ensureVisible(field);
+      await tester.enterText(field, '9');
+      await tester.pumpAndSettle();
+      check('with the problems callout');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text(kDiscardTitle), findsOneWidget);
+      check('in the discard dialog');
       semantics.dispose();
     });
   }

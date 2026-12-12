@@ -12,12 +12,14 @@ class _Harness {
   final DungeonSession session;
   final generated = <DungeonParams>[];
   var closes = 0;
+  var houseRules = 0;
 }
 
 Future<_Harness> _pump(
   WidgetTester tester, {
   bool started = false,
   Size size = const Size(360, 800),
+  bool withHouseRules = true,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -35,6 +37,7 @@ Future<_Harness> _pump(
           canClose: s.started,
           onClose: () => h.closes++,
           onGenerate: h.generated.add,
+          onHouseRules: withHouseRules ? () => h.houseRules++ : null,
         );
       }),
     ),
@@ -87,6 +90,24 @@ void main() {
     await tester.pump();
     expect(h.closes, 1);
     expect(h.generated, isEmpty);
+  });
+
+  testWidgets('brass House rules link in the header (Phone-Generate line 23)',
+      (tester) async {
+    final h = await _pump(tester);
+    final link = find.byKey(const ValueKey('new-dungeon-house-rules'));
+    expect(link, findsOneWidget);
+    expect(tester.getSize(link).height, 44);
+    final text = tester.widget<Text>(find.text('House rules'));
+    expect(text.style!.color, DelveColors.primary);
+    expect(text.style!.fontSize, 14);
+    // At the right edge: 6 px header padding.
+    expect(tester.getRect(link).right, 360 - 6);
+    await tester.tap(link);
+    expect(h.houseRules, 1);
+
+    await _pump(tester, withHouseRules: false);
+    expect(find.text('House rules'), findsNothing);
   });
 
   testWidgets('edits update the footer preview, not the session',

@@ -4,3 +4,6 @@ build/
 
 # Packaged APK and zip from tool/package.sh
 dist/
+
+# Golden test failure diffs
+**/goldens/failures/

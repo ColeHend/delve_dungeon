@@ -15,11 +15,11 @@ Future<void> main() async {
   // the missing file instead of quietly downloading it, and release Android
   // builds need no INTERNET permission.
   GoogleFonts.config.allowRuntimeFetching = false;
-  // The saved map style. DelvePrefs.load never throws; without a working
-  // store it hands back the defaults.
+  // The saved map style and house rules. DelvePrefs.load never throws;
+  // without a working store it hands back the defaults.
   final prefs = await DelvePrefs.load();
   runApp(DelveDemo(
-    session: DungeonSession(palette: prefs.palette),
+    session: DungeonSession(rules: prefs.rules, palette: prefs.palette),
     prefs: prefs,
   ));
 }
@@ -31,12 +31,14 @@ Future<void> main() async {
 /// desktop [EditorScreen] (Main.dc.html).
 ///
 /// With [prefs], every change of the session's map style is saved there
-/// (the session itself knows nothing about preferences). Map images go
-/// through [exporter], provided to the tree by a [MapExporterScope].
+/// (the session itself knows nothing about preferences), and the House
+/// rules page (rules/house_rules_screen.dart) saves the rules there; the
+/// prefs reach it through a [DelvePrefsScope]. Map images go through
+/// [exporter], provided to the tree by a [MapExporterScope].
 class DelveDemo extends StatefulWidget {
   /// Creates the app. Pass [session] to drive it from outside (tests, or
-  /// main() with the saved palette); otherwise the app makes and owns one,
-  /// starting in [prefs]' palette when given.
+  /// main() with the saved palette and rules); otherwise the app makes and
+  /// owns one, starting with [prefs]' palette and rules when given.
   const DelveDemo({
     super.key,
     this.session,
@@ -47,7 +49,8 @@ class DelveDemo extends StatefulWidget {
   /// An externally owned session, or null to create one.
   final DungeonSession? session;
 
-  /// Where the map style is saved, or null not to save it.
+  /// Where the map style and house rules are saved, or null not to save
+  /// them.
   final DelvePrefs? prefs;
 
   /// Saves or shares map images (Export > Save map PNG).
@@ -59,7 +62,9 @@ class DelveDemo extends StatefulWidget {
 
 class _DelveDemoState extends State<DelveDemo> {
   late final DungeonSession _session = widget.session ??
-      DungeonSession(palette: widget.prefs?.palette ?? MapPalette.classicBlue);
+      DungeonSession(
+          rules: widget.prefs?.rules,
+          palette: widget.prefs?.palette ?? MapPalette.classicBlue);
   // The palette last saved (or loaded), so other session changes write
   // nothing.
   late MapPalette _savedPalette;
@@ -89,21 +94,25 @@ class _DelveDemoState extends State<DelveDemo> {
   @override
   Widget build(BuildContext context) => DungeonScope(
         session: _session,
-        child: MapExporterScope(
-          exporter: widget.exporter,
-          child: MaterialApp(
-            title: 'Delve',
-            debugShowCheckedModeBanner: false,
-            theme: delveTheme(),
-            builder: (context, child) {
-              final phone = usesPhoneLayout(MediaQuery.sizeOf(context));
-              return Theme(
-                data: delveTheme(
-                    density: phone ? DelveDensity.phone : DelveDensity.desktop),
-                child: child!,
-              );
-            },
-            home: DelveShell(desktop: (_) => const EditorScreen()),
+        child: DelvePrefsScope(
+          prefs: widget.prefs,
+          child: MapExporterScope(
+            exporter: widget.exporter,
+            child: MaterialApp(
+              title: 'Delve',
+              debugShowCheckedModeBanner: false,
+              theme: delveTheme(),
+              builder: (context, child) {
+                final phone = usesPhoneLayout(MediaQuery.sizeOf(context));
+                return Theme(
+                  data: delveTheme(
+                      density:
+                          phone ? DelveDensity.phone : DelveDensity.desktop),
+                  child: child!,
+                );
+              },
+              home: DelveShell(desktop: (_) => const EditorScreen()),
+            ),
           ),
         ),
       );

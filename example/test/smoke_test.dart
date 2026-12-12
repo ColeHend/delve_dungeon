@@ -18,8 +18,9 @@ import 'support/app_flow.dart';
 //   (1280x720), a taller one (1280x800) and the artboard (1440x940).
 //
 // Logical size == physical size (pixel ratio 1), so the layout sees exactly
-// these dp. Any RenderFlex overflow or other framework error fails the test
-// via takeException.
+// these dp. Each flow ends with the House rules round trip (open, Gold per
+// CR per room 40, Save, back, Reset to defaults, Save). Any RenderFlex
+// overflow or other framework error fails the test via takeException.
 
 void main() {
   setUpAll(loadBundledFonts);

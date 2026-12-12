@@ -12,6 +12,7 @@ export 'src/core/loot_calculator.dart';
 export 'src/core/models.dart';
 export 'src/core/names.dart';
 export 'src/core/rng.dart';
+export 'src/core/rules_explain.dart';
 export 'src/core/share_code.dart';
 export 'src/ui/controls/controls.dart';
 export 'src/ui/delve_theme.dart';

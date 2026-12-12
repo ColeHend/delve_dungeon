@@ -26,6 +26,29 @@ class SizeBand {
 
   String get itemsLabel => '$minItems–$maxItems';
 
+  /// A copy with the given numbers changed, for the Size bands table
+  /// (Rules.dc.html lines 51-63). When [maxRooms] changes and
+  /// [stepperMaxRooms] is not given, the band keeps its extra stepper room
+  /// (`stepperMaxRooms - maxRooms`), so Gargantuan's "15–20+" (stepper 24)
+  /// edited to a maximum of 22 steps up to 26.
+  SizeBand copyWith({
+    int? minRooms,
+    int? maxRooms,
+    int? stepperMaxRooms,
+    int? minItems,
+    int? maxItems,
+  }) {
+    final newMax = maxRooms ?? this.maxRooms;
+    return SizeBand(
+      minRooms: minRooms ?? this.minRooms,
+      maxRooms: newMax,
+      stepperMaxRooms:
+          stepperMaxRooms ?? newMax + (this.stepperMaxRooms - this.maxRooms),
+      minItems: minItems ?? this.minItems,
+      maxItems: maxItems ?? this.maxItems,
+    );
+  }
+
   int clampRooms(int rooms) => rooms < minRooms
       ? minRooms
       : (rooms > stepperMaxRooms ? stepperMaxRooms : rooms);
@@ -113,8 +136,43 @@ class RarityCap {
 
 /// Every number the generator uses. [HouseRules.defaults] is the table from
 /// the design brief; the House rules screen edits a copy of it.
+///
+/// Rules are immutable: the constructor copies [sizes], [scoreBands],
+/// [caps] and [itemPools] (each pool too) into unmodifiable collections, so
+/// a draft being edited can never reach back into the rules it came from,
+/// and the shared [HouseRules.defaults] can never change.
 class HouseRules {
-  const HouseRules({
+  factory HouseRules({
+    required Map<DungeonSize, SizeBand> sizes,
+    required List<ScoreBand> scoreBands,
+    required List<RarityCap> caps,
+    int bossBonus = 3,
+    int noCombatBonus = 1,
+    int deadEndGoldMultiplier = 2,
+    int goldPerCrPerRoom = 25,
+    int topPrizes = 1,
+    int runnerUpMin = 1,
+    int runnerUpMax = 2,
+    required Map<Rarity, List<String>> itemPools,
+  }) =>
+      HouseRules._(
+        sizes: Map.unmodifiable(sizes),
+        scoreBands: List.unmodifiable(scoreBands),
+        caps: List.unmodifiable(caps),
+        bossBonus: bossBonus,
+        noCombatBonus: noCombatBonus,
+        deadEndGoldMultiplier: deadEndGoldMultiplier,
+        goldPerCrPerRoom: goldPerCrPerRoom,
+        topPrizes: topPrizes,
+        runnerUpMin: runnerUpMin,
+        runnerUpMax: runnerUpMax,
+        itemPools: Map.unmodifiable({
+          for (final e in itemPools.entries)
+            e.key: List<String>.unmodifiable(e.value),
+        }),
+      );
+
+  const HouseRules._({
     required this.sizes,
     required this.scoreBands,
     required this.caps,
@@ -128,7 +186,7 @@ class HouseRules {
     required this.itemPools,
   });
 
-  factory HouseRules.defaults() => const HouseRules(
+  factory HouseRules.defaults() => const HouseRules._(
         sizes: {
           DungeonSize.small:
               SizeBand(minRooms: 2, maxRooms: 4, minItems: 2, maxItems: 3),
@@ -266,9 +324,10 @@ class HouseRules {
         break;
       }
     }
-    for (final c in caps) {
-      if (!within(c.maxCr, 1, 30)) {
-        problems.add('Rarity caps must name a CR from 1 to 30.');
+    for (var i = 0; i < caps.length; i++) {
+      final cr = caps[i].maxCr;
+      if (!within(cr, 1, 30) || (i > 0 && cr <= caps[i - 1].maxCr)) {
+        problems.add('Rarity caps must rise, CR 1–30.');
         break;
       }
     }
@@ -294,7 +353,39 @@ class HouseRules {
         break;
       }
     }
+    // An empty pool would still generate (the loot calculator names the item
+    // "Rare item"), but that is almost always a pool emptied by mistake.
+    for (final rarity in rollableRarities) {
+      if ((itemPools[rarity] ?? const []).isEmpty) {
+        problems.add('Add at least one ${rarity.label} item.');
+      }
+    }
     return problems;
+  }
+
+  /// Every rarity some dungeon from CR 1 to 30 can drop under these rules:
+  /// each score band's rarity after that CR's cap (when [topPrizes] is
+  /// above zero), the rarity below it (when runner-ups can roll) and the
+  /// one two below it (the rest). Lowest first. [validate] asks for at
+  /// least one item in each of these pools.
+  Set<Rarity> get rollableRarities {
+    final out = <Rarity>{};
+    final bandRarities = {for (final b in scoreBands) b.rarity};
+    // A score below every band rolls Common.
+    if (bandRarities.isEmpty) bandRarities.add(Rarity.common);
+    for (var cr = 1; cr <= 30; cr++) {
+      final cap = capForCr(cr);
+      for (final r in bandRarities) {
+        final top = cap != null && cap.index < r.index ? cap : r;
+        if (topPrizes > 0) out.add(top);
+        if (runnerUpMin > 0 || runnerUpMax > 0) out.add(top.lowered(1));
+        out.add(top.lowered(2));
+      }
+    }
+    return {
+      for (final r in Rarity.values)
+        if (out.contains(r)) r,
+    };
   }
 
   /// Rules are equal when every number, band, cap and item pool matches
@@ -405,6 +496,9 @@ class HouseRules {
     return (clamped - first + 0.5) / (ceiling - first + 1);
   }
 
+  /// A copy with the given fields replaced; every other field is kept. The
+  /// result's collections are fresh unmodifiable copies, so neither this
+  /// rules object nor the caller's maps and lists are shared with it.
   HouseRules copyWith({
     Map<DungeonSize, SizeBand>? sizes,
     List<ScoreBand>? scoreBands,
@@ -432,6 +526,151 @@ class HouseRules {
         runnerUpMax: runnerUpMax ?? this.runnerUpMax,
         itemPools: itemPools ?? this.itemPools,
       );
+
+  // ---------------------------------------------------------------------
+  // Editing helpers for the House rules page (Rules.dc.html). None of them
+  // throw: an edit that makes the rules unusable (a range running
+  // backwards, a number past its limit) still returns rules, and
+  // [validate] says what is wrong. An index out of range returns `this`.
+  // ---------------------------------------------------------------------
+
+  /// A copy with [size]'s band replaced (Size bands, lines 51-63).
+  HouseRules withSizeBand(DungeonSize size, SizeBand band) =>
+      copyWith(sizes: {...sizes, size: band});
+
+  /// The Loot score bands table (lines 64-76), one row per score band in
+  /// list order: each runs from its minimum to the next band's minimum
+  /// minus one, and the last runs "and up" (max null). The defaults read
+  /// 2–8, 9–14, 15–20, 21–27, 28+.
+  List<ScoreRange> get scoreRanges => [
+        for (var i = 0; i < scoreBands.length; i++)
+          ScoreRange(
+            rarity: scoreBands[i].rarity,
+            min: scoreBands[i].minScore,
+            max: i + 1 < scoreBands.length
+                ? scoreBands[i + 1].minScore - 1
+                : null,
+          ),
+      ];
+
+  /// Sets row [index]'s minimum score ("Common score band, minimum"). The
+  /// previous row's maximum follows, as `min - 1`, because a row's maximum
+  /// is the next band's minimum minus one.
+  HouseRules withScoreRangeMin(int index, int min) {
+    if (index < 0 || index >= scoreBands.length) return this;
+    final bands = [...scoreBands];
+    bands[index] = ScoreBand(min, bands[index].rarity);
+    return copyWith(scoreBands: bands);
+  }
+
+  /// Sets row [index]'s maximum score ("Common score band, maximum"): the
+  /// next row's minimum becomes `max + 1`. The last row has no maximum
+  /// ("and up"), so editing it returns `this`.
+  HouseRules withScoreRangeMax(int index, int max) {
+    if (index < 0 || index + 1 >= scoreBands.length) return this;
+    final bands = [...scoreBands];
+    bands[index + 1] = ScoreBand(max + 1, bands[index + 1].rarity);
+    return copyWith(scoreBands: bands);
+  }
+
+  /// The Rarity cap table (lines 77-87): one row per [RarityCap] in list
+  /// order, from 1 (first row) or the previous cap's CR plus one, up to the
+  /// cap's CR; then, when the last cap stops below CR 30, an open row
+  /// ("11 and up", "No cap"). A cap reaching CR 30 leaves no open row. The
+  /// defaults read 1–4 Rare, 5–10 Very Rare, 11+ No cap.
+  ///
+  /// Row `i < caps.length` is `caps[i]`; the open row, if any, is
+  /// `caps.length`.
+  List<CapRow> get capRows {
+    final rows = <CapRow>[];
+    var low = 1;
+    for (final c in caps) {
+      rows.add(CapRow(minCr: low, maxCr: c.maxCr, cap: c.cap));
+      low = c.maxCr + 1;
+    }
+    if (caps.isEmpty || caps.last.maxCr < 30) rows.add(CapRow(minCr: low));
+    return rows;
+  }
+
+  /// Sets row [index]'s lowest CR ("Uncapped from CR" on the open row),
+  /// which moves the previous row's maximum to `minCr - 1`. The first row
+  /// always starts at CR 1, so `index` 0 returns `this` (show that field
+  /// read-only). Moving the open row's start past 30 caps the previous
+  /// row at 30, and the open row goes away.
+  HouseRules withCapRowMin(int index, int minCr) {
+    if (index <= 0 || index > caps.length) return this;
+    final list = [...caps];
+    list[index - 1] = RarityCap(minCr - 1, list[index - 1].cap);
+    return copyWith(caps: list);
+  }
+
+  /// Sets capped row [index]'s highest CR, which moves the next row's
+  /// minimum to `maxCr + 1`. The open row has no maximum, so its index
+  /// returns `this`. Raising the last cap to 30 removes the open row.
+  HouseRules withCapRowMax(int index, int maxCr) {
+    if (index < 0 || index >= caps.length) return this;
+    final list = [...caps];
+    list[index] = RarityCap(maxCr, list[index].cap);
+    return copyWith(caps: list);
+  }
+
+  /// Sets row [index]'s highest top prize ("Cap for CR 1 to 4: Rare").
+  ///
+  /// * A capped row and a rarity: changes that cap.
+  /// * The open row and a rarity: caps it, adding `RarityCap(30, cap)`.
+  /// * The last capped row and null ("No cap"): removes that cap, so its
+  ///   CRs join the open row (which reopens if the cap reached CR 30).
+  /// * Anything else returns `this`: the open row is already uncapped, and
+  ///   a CR between two caps can't be uncapped (the next cap up would
+  ///   apply), so offer "No cap" only on the last capped row and the open
+  ///   row.
+  HouseRules withCapRowRarity(int index, Rarity? cap) {
+    if (index < 0 || index > caps.length) return this;
+    final list = [...caps];
+    if (index == caps.length) {
+      // The open row (exists only when the last cap stops below 30).
+      if (cap == null || capRows.length == caps.length) return this;
+      list.add(RarityCap(30, cap));
+    } else if (cap != null) {
+      list[index] = RarityCap(list[index].maxCr, cap);
+    } else if (index == caps.length - 1) {
+      list.removeLast();
+    } else {
+      return this;
+    }
+    return copyWith(caps: list);
+  }
+
+  /// Adds [name] to the end of [rarity]'s pool (Item pools, lines
+  /// 119-148). The name is trimmed; an empty name, one already in the pool
+  /// (any case), one longer than [maxItemNameLength] or a full pool
+  /// ([maxPoolSize]) returns `this` unchanged.
+  HouseRules withPoolItemAdded(Rarity rarity, String name) {
+    final trimmed = name.trim();
+    final pool = itemPools[rarity] ?? const <String>[];
+    final lower = trimmed.toLowerCase();
+    if (trimmed.isEmpty ||
+        trimmed.length > maxItemNameLength ||
+        pool.length >= maxPoolSize ||
+        pool.any((n) => n.toLowerCase() == lower)) {
+      return this;
+    }
+    return copyWith(itemPools: {
+      ...itemPools,
+      rarity: [...pool, trimmed],
+    });
+  }
+
+  /// Removes the item at [index] from [rarity]'s pool ("Remove Potion of
+  /// Healing").
+  HouseRules withPoolItemRemoved(Rarity rarity, int index) {
+    final pool = itemPools[rarity] ?? const <String>[];
+    if (index < 0 || index >= pool.length) return this;
+    return copyWith(itemPools: {
+      ...itemPools,
+      rarity: [...pool]..removeAt(index),
+    });
+  }
 
   Map<String, Object?> toJson() => {
         'sizes': {
@@ -557,4 +796,74 @@ class LadderBand {
 
   @override
   String toString() => 'LadderBand(${rarity.name}, $min-$max)';
+}
+
+/// One row of the Loot score bands table (Rules.dc.html lines 64-76):
+/// scores [min]..[max] give a top prize of [rarity]. The last row's [max]
+/// is null and reads "and up".
+///
+/// Rows come straight from [HouseRules.scoreBands] in list order, so a row
+/// being edited can read backwards (min above max); [HouseRules.validate]
+/// reports that.
+class ScoreRange {
+  const ScoreRange({required this.rarity, required this.min, this.max});
+
+  /// Top prize rarity for scores in this row.
+  final Rarity rarity;
+
+  /// Lowest score in the row (the score band's minimum).
+  final int min;
+
+  /// Highest score in the row (next band's minimum minus one), or null for
+  /// the last row, "and up".
+  final int? max;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ScoreRange &&
+      rarity == other.rarity &&
+      min == other.min &&
+      max == other.max;
+
+  @override
+  int get hashCode => Object.hash(rarity, min, max);
+
+  @override
+  String toString() => 'ScoreRange(${rarity.name}, $min–${max ?? 'and up'})';
+}
+
+/// One row of the Rarity cap table (Rules.dc.html lines 77-87): dungeons of
+/// CR [minCr]..[maxCr] get a top prize no higher than [cap].
+///
+/// The last row can be open: [maxCr] null ("and up") and [cap] null
+/// ("No cap"). See [HouseRules.capRows].
+class CapRow {
+  const CapRow({required this.minCr, this.maxCr, this.cap});
+
+  /// Lowest CR in the row: 1 for the first row, else the previous row's
+  /// maximum plus one.
+  final int minCr;
+
+  /// Highest CR in the row, or null for the open row ("and up").
+  final int? maxCr;
+
+  /// Highest top prize for the row, or null for "No cap".
+  final Rarity? cap;
+
+  /// True for the open "and up" row with no cap.
+  bool get isOpen => maxCr == null;
+
+  @override
+  bool operator ==(Object other) =>
+      other is CapRow &&
+      minCr == other.minCr &&
+      maxCr == other.maxCr &&
+      cap == other.cap;
+
+  @override
+  int get hashCode => Object.hash(minCr, maxCr, cap);
+
+  @override
+  String toString() =>
+      'CapRow($minCr–${maxCr ?? 'and up'}, ${cap?.name ?? 'no cap'})';
 }

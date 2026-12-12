@@ -1,5 +1,7 @@
+import 'dart:convert';
+
 import 'package:delve_dungeon/delve_dungeon.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// A tiny string key-value store behind [DelvePrefs], so tests can swap the
@@ -45,9 +47,10 @@ class MemoryPrefsStore implements PrefsStore {
   Future<void> setString(String key, String value) async => values[key] = value;
 }
 
-/// The demo's saved settings: the map style today, house rules from the
-/// next phase on. Values are read once by [load] and cached; setters update
-/// the cache at once and write through to the [store].
+/// The demo's saved settings: the map style and the house rules (saved by
+/// the House rules page, Rules.dc.html). Values are read once by [load] and
+/// cached; setters update the cache at once and write through to the
+/// [store].
 class DelvePrefs {
   /// Preferences over [store] with every value at its default; use [load]
   /// to read what was saved.
@@ -56,10 +59,14 @@ class DelvePrefs {
   /// Key of the map style (a [MapPalette.name]).
   static const paletteKey = 'delve.palette';
 
+  /// Key of the saved house rules ([HouseRules.toJson] as JSON).
+  static const rulesKey = 'delve.rules';
+
   /// Where the values live.
   final PrefsStore store;
 
   MapPalette _palette = MapPalette.classicBlue;
+  HouseRules _rules = HouseRules.defaults();
 
   /// Reads the saved values from [store] (default: [SharedPrefsStore]).
   ///
@@ -76,10 +83,32 @@ class DelvePrefs {
     final prefs = DelvePrefs(s);
     try {
       prefs._palette = paletteByName(await s.getString(paletteKey));
+      prefs._rules = rulesFromJson(await s.getString(rulesKey));
     } catch (e) {
       debugPrint('DelvePrefs: could not read preferences ($e)');
     }
     return prefs;
+  }
+
+  /// House rules saved as [json] by [setRules], or [HouseRules.defaults]
+  /// when nothing is saved, the text does not parse, or the rules fail
+  /// [HouseRules.validate].
+  static HouseRules rulesFromJson(String? json) {
+    if (json == null) return HouseRules.defaults();
+    try {
+      final decoded = jsonDecode(json);
+      if (decoded is! Map) return HouseRules.defaults();
+      final rules = HouseRules.fromJson(decoded.cast<String, Object?>());
+      if (rules.validate().isNotEmpty) {
+        debugPrint('DelvePrefs: saved house rules are unusable; '
+            'using the defaults');
+        return HouseRules.defaults();
+      }
+      return rules;
+    } catch (e) {
+      debugPrint('DelvePrefs: could not read the house rules ($e)');
+      return HouseRules.defaults();
+    }
   }
 
   /// The [MapPalette] called [name], or [MapPalette.classicBlue] for null
@@ -101,4 +130,35 @@ class DelvePrefs {
       debugPrint('DelvePrefs: could not save the map style ($e)');
     }
   }
+
+  /// The saved house rules ([HouseRules.defaults] until some are saved).
+  HouseRules get rules => _rules;
+
+  /// Saves the house rules. A failed write is logged, not thrown.
+  Future<void> setRules(HouseRules rules) async {
+    _rules = rules;
+    try {
+      await store.setString(rulesKey, jsonEncode(rules.toJson()));
+    } catch (e) {
+      debugPrint('DelvePrefs: could not save the house rules ($e)');
+    }
+  }
+}
+
+/// Provides the app's [DelvePrefs] to the tree (the House rules page saves
+/// through it).
+class DelvePrefsScope extends InheritedWidget {
+  /// Makes [prefs] available below; null means nothing is saved.
+  const DelvePrefsScope({super.key, required this.prefs, required super.child});
+
+  /// The preferences, or null when the app runs without saving.
+  final DelvePrefs? prefs;
+
+  /// The nearest preferences, or null.
+  static DelvePrefs? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<DelvePrefsScope>()?.prefs;
+
+  @override
+  bool updateShouldNotify(DelvePrefsScope oldWidget) =>
+      prefs != oldWidget.prefs;
 }

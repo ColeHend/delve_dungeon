@@ -11,6 +11,64 @@ import '../app/session.dart';
 /// Export).
 const String kComingLaterTooltip = 'Coming in a later build';
 
+/// The pages of the desktop nav tabs (Rules.dc.html lines 32-36).
+enum DelvePage {
+  /// The editor (Main.dc.html).
+  dungeons,
+
+  /// The House rules page (Rules.dc.html).
+  houseRules,
+}
+
+/// The House rules page's desktop header (Rules.dc.html lines 27-37): the
+/// same #10151F bar as [EditorTopBar] (padding 10 x 20, #232C3D bottom
+/// border) holding only the brand and the nav tabs, gap 10 x 24, wrapping.
+/// "House rules" is the current tab; "Dungeons" calls [onDungeons].
+class RulesTopBar extends StatelessWidget {
+  /// The bar; [onDungeons] leaves the page.
+  const RulesTopBar({super.key, required this.onDungeons});
+
+  /// The Dungeons tab: back to the editor.
+  final VoidCallback onDungeons;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+        decoration: const BoxDecoration(
+          color: DelveColors.bar,
+          border: Border(bottom: BorderSide(color: DelveColors.outline)),
+        ),
+        child: Wrap(
+          spacing: 24,
+          runSpacing: 10,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            const _Brand(),
+            _NavTabs(current: DelvePage.houseRules, onOther: onDungeons),
+          ],
+        ),
+      );
+}
+
+/// Main.dc.html lines 25-28 (Rules.dc.html lines 28-31): 28 px mark, gap
+/// 10, Fraunces 22/700 "Delve".
+class _Brand extends StatelessWidget {
+  const _Brand();
+
+  @override
+  Widget build(BuildContext context) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const ExcludeSemantics(child: DelveIcon(DelveIcons.logo, size: 28)),
+          const SizedBox(width: 10),
+          Semantics(
+            header: true,
+            child: Text('Delve', style: DelveText.wordmark()),
+          ),
+        ],
+      );
+}
+
 /// What the desktop Export menu's items do.
 @immutable
 class ExportMenuActions {
@@ -43,9 +101,9 @@ class ExportMenuActions {
 ///
 /// Reads the session from [DungeonScope].
 class EditorTopBar extends StatelessWidget {
-  /// Creates the bar. [onHouseRules] and [onExport] are null until those
-  /// features are wired; the controls are then drawn at opacity .45 with
-  /// the tooltip [kComingLaterTooltip].
+  /// Creates the bar. When [onHouseRules] or [onExport] is null, that
+  /// control is drawn at opacity .45 with the tooltip
+  /// [kComingLaterTooltip] (the editor passes both).
   const EditorTopBar({super.key, this.onHouseRules, this.onExport});
 
   /// Opens the House rules page, or null to show the tab disabled.
@@ -67,20 +125,8 @@ class EditorTopBar extends StatelessWidget {
       child: _HeaderWrap(
         flexIndex: 2,
         children: [
-          // Main.dc.html lines 25-28: 28 px mark, gap 10, Fraunces 22/700.
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const ExcludeSemantics(
-                  child: DelveIcon(DelveIcons.logo, size: 28)),
-              const SizedBox(width: 10),
-              Semantics(
-                header: true,
-                child: Text('Delve', style: DelveText.wordmark()),
-              ),
-            ],
-          ),
-          _NavTabs(onHouseRules: onHouseRules),
+          const _Brand(),
+          _NavTabs(current: DelvePage.dungeons, onOther: onHouseRules),
           // Main.dc.html line 34: `flex: 1 1 20px`.
           const SizedBox.shrink(),
           ToolPalette(
@@ -291,11 +337,44 @@ Widget _maybeComingLater({required bool enabled, required Widget child}) =>
 
 /// "Dungeons | House rules" (Rules.dc.html lines 32-36, without its
 /// Settings tab): gap 4, 36 px tabs with padding 0 12, r9, 13/600. The
-/// current page (Dungeons) sits on #1B2332 in #E8ECF3; others are #A3ADBF.
+/// [current] page sits on #1B2332 in #E8ECF3 (announced as selected); the
+/// other is #A3ADBF and calls [onOther], or is drawn disabled with
+/// [kComingLaterTooltip] when that is null.
 class _NavTabs extends StatelessWidget {
-  const _NavTabs({required this.onHouseRules});
+  const _NavTabs({required this.current, required this.onOther});
 
-  final VoidCallback? onHouseRules;
+  final DelvePage current;
+  final VoidCallback? onOther;
+
+  static String _label(DelvePage page) =>
+      page == DelvePage.dungeons ? 'Dungeons' : 'House rules';
+
+  Widget _tab(DelvePage page) {
+    final label = _label(page);
+    if (page == current) {
+      return Semantics(
+        container: true,
+        selected: true,
+        label: label,
+        child: ExcludeSemantics(child: _NavTabBox(label: label, active: true)),
+      );
+    }
+    return delveDisabledFade(
+      enabled: onOther != null,
+      child: DelveTapTarget(
+        onTap: onOther,
+        semanticLabel: label,
+        selected: false,
+        tooltip: onOther == null ? kComingLaterTooltip : null,
+        focusRadius: DelveRadii.toggle,
+        builder: (context, state) => _NavTabBox(
+          label: label,
+          active: false,
+          hovered: state.hovered,
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -305,30 +384,9 @@ class _NavTabs extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Semantics(
-              container: true,
-              selected: true,
-              label: 'Dungeons',
-              child: const ExcludeSemantics(
-                child: _NavTabBox(label: 'Dungeons', active: true),
-              ),
-            ),
+            _tab(DelvePage.dungeons),
             const SizedBox(width: 4),
-            delveDisabledFade(
-              enabled: onHouseRules != null,
-              child: DelveTapTarget(
-                onTap: onHouseRules,
-                semanticLabel: 'House rules',
-                selected: false,
-                tooltip: onHouseRules == null ? kComingLaterTooltip : null,
-                focusRadius: DelveRadii.toggle,
-                builder: (context, state) => _NavTabBox(
-                  label: 'House rules',
-                  active: false,
-                  hovered: state.hovered,
-                ),
-              ),
-            ),
+            _tab(DelvePage.houseRules),
           ],
         ),
       );

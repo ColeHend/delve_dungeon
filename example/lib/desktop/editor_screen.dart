@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../app/session.dart';
 import '../app/share_actions.dart';
+import '../rules/house_rules_screen.dart';
 import 'generator_panel.dart';
 import 'inspector.dart';
 import 'map_pane.dart';
@@ -47,7 +48,8 @@ class RedoParamsIntent extends Intent {
 /// bar, the settings, the map pane and then the inspector.
 ///
 /// The top bar's Export menu copies or pastes a share code and saves the
-/// map as a PNG (app/share_actions.dart).
+/// map as a PNG (app/share_actions.dart); its House rules tab opens the
+/// House rules page ([openHouseRules]).
 ///
 /// Reads the session from [DungeonScope].
 class EditorScreen extends StatefulWidget {
@@ -135,6 +137,7 @@ class _EditorScreenState extends State<EditorScreen> {
                   _ordered(
                     1,
                     EditorTopBar(
+                      onHouseRules: () => openHouseRules(context),
                       onExport: ExportMenuActions(
                         onCopyShareCode: () => copyShareCode(context, session),
                         onSaveMapPng: () => saveMapPng(context, session),
