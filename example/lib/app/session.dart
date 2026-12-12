@@ -9,9 +9,15 @@ enum InspectorTab { loot, rooms }
 /// screen; state rules follow the script in Main.dc.html.
 class DungeonSession extends ChangeNotifier {
   /// Creates a session and generates the first dungeon from [params].
+  ///
+  /// [started] marks the dungeon as one the user has already seen (tests,
+  /// a restored session); the phone flow then opens on the map.
   DungeonSession(
-      {HouseRules? rules, DungeonParams params = const DungeonParams()})
-      : rules = rules ?? HouseRules.defaults() {
+      {HouseRules? rules,
+      DungeonParams params = const DungeonParams(),
+      bool started = false})
+      : rules = rules ?? HouseRules.defaults(),
+        _started = started {
     generator = DungeonGenerator(rules: this.rules);
     dungeon = generator.generate(params);
     _history.add(params);
@@ -40,6 +46,8 @@ class DungeonSession extends ChangeNotifier {
   InspectorTab _inspectorTab = InspectorTab.loot;
   int _zoomIndex = 1;
   MapPalette _palette = MapPalette.classicBlue;
+  bool _started;
+  bool _phoneCoordinates = false;
   DelveTool _tool = DelveTool.select;
   final Map<int, String> _notes = {};
   final Map<int, String> _purposeOverrides = {};
@@ -129,6 +137,7 @@ class DungeonSession extends ChangeNotifier {
     final mapChanged = _mapChanged(params, next);
     dungeon = generator.withParams(dungeon, next);
     if (mapChanged) _clearMapState();
+    _started = true;
     _record(next);
     notifyListeners();
   }
@@ -140,6 +149,7 @@ class DungeonSession extends ChangeNotifier {
         .copyWith(seed: DungeonGenerator.randomSeed(), lootNonce: 0);
     dungeon = generator.generate(next);
     _clearMapState();
+    _started = true;
     _record(next);
     notifyListeners();
   }
@@ -147,6 +157,7 @@ class DungeonSession extends ChangeNotifier {
   /// New loot on the same map; keeps selection and notes.
   void rerollLoot() {
     dungeon = generator.rerollLoot(dungeon);
+    _started = true;
     _record(dungeon.params);
     notifyListeners();
   }
@@ -232,6 +243,22 @@ class DungeonSession extends ChangeNotifier {
 
   /// Back to 100%.
   void resetZoom() => _setZoom(1);
+
+  /// Whether the user has generated, changed or rerolled anything yet. The
+  /// phone flow opens on the New dungeon form until this is true, and only
+  /// then offers Close there.
+  bool get started => _started;
+
+  /// Whether the phone map shows its A–Y / 1–25 gutter (off by default, as
+  /// in Phone-Map; the More menu turns it on).
+  bool get phoneCoordinates => _phoneCoordinates;
+
+  /// Shows or hides the phone map's coordinate gutter.
+  void setPhoneCoordinates(bool on) {
+    if (on == _phoneCoordinates) return;
+    _phoneCoordinates = on;
+    notifyListeners();
+  }
 
   /// Sets the map palette.
   void setPalette(MapPalette p) {

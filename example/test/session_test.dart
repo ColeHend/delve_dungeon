@@ -226,4 +226,18 @@ void main() {
     expect(reads, 1);
     expect(find.text('125%'), findsOneWidget);
   });
+
+  test('started flips on the first change; phone coordinates toggle', () {
+    expect(s.started, isFalse);
+    expect(DungeonSession(started: true).started, isTrue);
+    var calls = 0;
+    s.addListener(() => calls++);
+    s.setPhoneCoordinates(false);
+    expect(calls, 0);
+    s.setPhoneCoordinates(true);
+    expect(s.phoneCoordinates, isTrue);
+    expect(calls, 1);
+    s.generate();
+    expect(s.started, isTrue);
+  });
 }
