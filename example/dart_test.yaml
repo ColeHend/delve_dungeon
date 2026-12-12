@@ -1,0 +1,5 @@
+# Test tags used by the example app's suites.
+tags:
+  # Pixel goldens (test/goldens). They only run on Linux, where they were
+  # recorded; skip them elsewhere with `flutter test -x golden`.
+  golden:

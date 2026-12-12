@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import 'app/session.dart';
+import 'app/shell.dart';
 
 void main() {
   // The fonts ship with the package (assets/google_fonts), so never go to the
@@ -15,13 +16,11 @@ void main() {
   runApp(const DelveDemo());
 }
 
-/// Window width at which the theme switches from phone to desktop density
-/// (the design's phone artboards are 390 wide, Main.dc.html is a desktop
-/// editor).
-const double desktopBreakpoint = 840;
-
 /// The demo app: one [DungeonSession] shared through [DungeonScope], themed
-/// with phone or desktop density by window width.
+/// with phone or desktop density by window size. On phone-sized windows
+/// ([usesPhoneLayout]: narrower than [kDesktopBreakpoint] or a phone in
+/// landscape) it shows the phone flow (Phone-*.dc.html), otherwise the
+/// [GeneratorScreen] (until the desktop editor, Main.dc.html, replaces it).
 class DelveDemo extends StatefulWidget {
   /// Creates the app. Pass [session] to drive it from outside (tests);
   /// otherwise the app makes and owns one.
@@ -51,14 +50,14 @@ class _DelveDemoState extends State<DelveDemo> {
           debugShowCheckedModeBanner: false,
           theme: delveTheme(),
           builder: (context, child) {
-            final wide = MediaQuery.sizeOf(context).width >= desktopBreakpoint;
+            final phone = usesPhoneLayout(MediaQuery.sizeOf(context));
             return Theme(
               data: delveTheme(
-                  density: wide ? DelveDensity.desktop : DelveDensity.phone),
+                  density: phone ? DelveDensity.phone : DelveDensity.desktop),
               child: child!,
             );
           },
-          home: const GeneratorScreen(),
+          home: DelveShell(desktop: (_) => const GeneratorScreen()),
         ),
       );
 }

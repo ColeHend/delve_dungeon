@@ -421,6 +421,16 @@ class MapPalette {
 class DelveText {
   DelveText._();
 
+  /// Inter's CSS `line-height: normal`: (ascender + descender) / em of the
+  /// bundled files. The artboards set no line height on most text, so this
+  /// is what their rows are built from. Flutter has no "normal": a null
+  /// height in the theme is filled from Material's typography (1.43), so
+  /// the theme spells this out.
+  static const double interNormal = 1.21;
+
+  /// JetBrains Mono's CSS `line-height: normal`, as [interNormal].
+  static const double monoNormal = 1.32;
+
   /// Fraunces at SOFT 100. The optical-size axis follows the font size, as
   /// browsers do automatically and Flutter does not.
   static TextStyle display(
@@ -472,14 +482,15 @@ class DelveText {
       display(16, color: color);
 
   /// JetBrains Mono. The design's mono text inherits weight 400 unless it
-  /// says otherwise.
+  /// says otherwise, and its line height is the font's normal one
+  /// ([monoNormal]).
   static TextStyle mono(
     double size, {
     FontWeight weight = FontWeight.w400,
     Color color = DelveColors.onSurface,
   }) =>
       GoogleFonts.getFont('JetBrains Mono',
-          fontSize: size, fontWeight: weight, color: color);
+          fontSize: size, fontWeight: weight, color: color, height: monoNormal);
 
   /// 11 px uppercase section label, e.g. LOOT SCORE. The phone footer uses
   /// letterSpacing 1.2.
@@ -491,6 +502,7 @@ class DelveText {
           fontSize: 11,
           fontWeight: FontWeight.w600,
           letterSpacing: letterSpacing,
+          height: interNormal,
           color: color);
 }
 
@@ -520,15 +532,24 @@ TextTheme _textTheme() => TextTheme(
       headlineLarge: _inter(22, weight: FontWeight.w600, height: 1.2),
       headlineMedium: _inter(20, weight: FontWeight.w600, height: 1.25),
       headlineSmall: _inter(18, weight: FontWeight.w600, height: 1.3),
-      titleLarge: _inter(17, weight: FontWeight.w600),
-      titleMedium: _inter(15, weight: FontWeight.w600),
-      titleSmall: _inter(14, weight: FontWeight.w600),
-      bodyLarge: _inter(15, height: 1.45),
-      bodyMedium: _inter(14, height: 1.45),
+      // The artboards' text mostly uses CSS line-height `normal`
+      // (DelveText.interNormal). Text that sets no height inherits
+      // bodyMedium's, so anything taller makes every kit row taller than
+      // its artboard. Blurbs set 1.45 themselves.
+      titleLarge:
+          _inter(17, weight: FontWeight.w600, height: DelveText.interNormal),
+      titleMedium:
+          _inter(15, weight: FontWeight.w600, height: DelveText.interNormal),
+      titleSmall:
+          _inter(14, weight: FontWeight.w600, height: DelveText.interNormal),
+      bodyLarge: _inter(15, height: DelveText.interNormal),
+      bodyMedium: _inter(14, height: DelveText.interNormal),
       bodySmall:
           _inter(12.5, height: 1.45, color: DelveColors.onSurfaceVariant),
-      labelLarge: _inter(13.5, weight: FontWeight.w600),
-      labelMedium: _inter(13, weight: FontWeight.w600),
+      labelLarge:
+          _inter(13.5, weight: FontWeight.w600, height: DelveText.interNormal),
+      labelMedium:
+          _inter(13, weight: FontWeight.w600, height: DelveText.interNormal),
       labelSmall: DelveText.overline(),
     );
 

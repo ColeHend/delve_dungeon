@@ -58,13 +58,17 @@ class SizePicker extends StatelessWidget {
           focusRadius: cellRadius,
           builder: (context, state) => AnimatedContainer(
             duration: const Duration(milliseconds: 120),
-            height: d.segmentHeight,
+            // A minimum, not a fixed height, so large text sizes grow the
+            // cell instead of overflowing it.
+            constraints: BoxConstraints(minHeight: d.segmentHeight),
+            padding: const EdgeInsets.symmetric(vertical: 2),
             decoration: BoxDecoration(
               color: on ? DelveColors.primary : const Color(0x00000000),
               borderRadius: BorderRadius.circular(cellRadius),
             ),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
                   size.letter,

@@ -96,7 +96,7 @@ void main() {
     expect(t.titleLarge?.fontSize, 17);
     expect(t.titleLarge?.fontWeight, FontWeight.w600);
     expect(t.bodyMedium?.fontSize, 14);
-    expect(t.bodyMedium?.height, 1.45);
+    expect(t.bodyMedium?.height, DelveText.interNormal); // CSS `normal`
     expect(t.bodySmall?.fontSize, 12.5);
     expect(t.bodySmall?.color, DelveColors.onSurfaceVariant);
     expect(t.labelSmall?.fontSize, 11);

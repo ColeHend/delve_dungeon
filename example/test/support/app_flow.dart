@@ -1,6 +1,11 @@
 import 'package:delve_dungeon/delve_dungeon.dart';
 import 'package:delve_dungeon_example/app/session.dart';
+import 'package:delve_dungeon_example/app/shell.dart';
 import 'package:delve_dungeon_example/main.dart';
+import 'package:delve_dungeon_example/phone/loot_sheet.dart';
+import 'package:delve_dungeon_example/phone/map_screen.dart';
+import 'package:delve_dungeon_example/phone/new_dungeon_screen.dart';
+import 'package:delve_dungeon_example/phone/phone_flow.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -10,13 +15,145 @@ import 'package:flutter_test/flutter_test.dart';
 // host-VM smoke test (fixed window sizes) and the integration test (the real
 // Android and Linux builds), so both exercise exactly the same flow.
 //
+// [exerciseApp] picks the flow by window size, as the app does
+// ([usesPhoneLayout]): on phone windows (narrower than kDesktopBreakpoint,
+// or a phone in landscape) the phone flow (New dungeon form, map, room
+// sheet, loot sheet), otherwise the desktop GeneratorScreen.
+//
 // Controls are found by semantics label, ValueKey or text, never by widget
 // type, so the flow keeps working when a control's implementation changes.
 // The session is read only to check what a control did.
-//
-// Everything lives in one ListView, so each step scrolls its target into view
-// first: widgets past the cache extent are not built at all (at 1280x720 the
-// loot panel is not built until it is scrolled near).
+
+/// Drives the app once, through the phone flow on a phone-sized window
+/// ([usesPhoneLayout]) and through the desktop screen otherwise.
+Future<void> exerciseApp(WidgetTester tester) async {
+  final view = tester.view;
+  if (usesPhoneLayout(view.physicalSize / view.devicePixelRatio)) {
+    await exercisePhoneFlow(tester);
+  } else {
+    await exerciseDesktopFlow(tester);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Phone flow (Phone-Generate -> Phone-Map -> Phone-Room / Phone-Loot).
+
+final _phoneFlow = find.byType(PhoneFlow);
+final _phoneMap = find.byType(PhoneMapScreen);
+final _phoneBody = find.byKey(NewDungeonScreen.bodyKey);
+
+DungeonSession _phoneSession(WidgetTester tester) =>
+    DungeonScope.read(tester.element(_phoneFlow));
+
+Future<void> _systemBack(WidgetTester tester) async {
+  await tester.binding.handlePopRoute();
+  await tester.pumpAndSettle();
+}
+
+/// Scrolls the New dungeon body until [finder] is visible, then taps it.
+Future<void> _tapInForm(WidgetTester tester, Finder finder) async {
+  await tester.scrollUntilVisible(finder, 120,
+      scrollable: find
+          .descendant(of: _phoneBody, matching: find.byType(Scrollable))
+          .first);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+/// Form -> Generate -> map -> a room -> close it -> loot sheet -> Reroll ->
+/// system back twice (sheet, then map) -> the form -> Close -> the map.
+Future<void> exercisePhoneFlow(WidgetTester tester) async {
+  final semantics = tester.ensureSemantics();
+  expect(_phoneFlow, findsOneWidget);
+  final session = _phoneSession(tester);
+
+  // A session that has already shown a dungeon opens on the map; start
+  // from the form either way.
+  if (_phoneMap.evaluate().isNotEmpty) {
+    await tester.tap(find.bySemanticsLabel('Back to settings'));
+    await tester.pumpAndSettle();
+  }
+  expect(_phoneMap, findsNothing);
+  expect(find.text('New dungeon'), findsOneWidget);
+
+  // The form edits a draft: the stepper and footer follow, the session
+  // does not.
+  final start = session.params;
+  await _tapInForm(tester, find.bySemanticsLabel('Raise challenge rating'));
+  expect(session.params, start);
+  expect(
+      find.semantics
+          .byPredicate(
+              (n) => n.label == 'Challenge rating' && n.value.isNotEmpty)
+          .evaluate()
+          .single
+          .value,
+      '${start.cr + 1}');
+  expect(find.bySemanticsLabel(RegExp(r'^Loot preview: score \d+')),
+      findsOneWidget);
+
+  // Generate: a new seed with the draft's settings, and the map.
+  await tester.tap(find.byKey(const ValueKey('generate-dungeon')));
+  await tester.pumpAndSettle();
+  expect(_phoneMap, findsOneWidget);
+  expect(session.started, isTrue);
+  expect(session.params.cr, start.cr + 1);
+  expect(session.params.seed, isNot(start.seed));
+  expect(find.text(session.dungeon.name), findsOneWidget);
+  expect(find.text(session.dungeon.summary), findsOneWidget);
+
+  // A room's semantics node opens its details (the sheet in portrait, the
+  // side column in landscape).
+  final roomNode =
+      find.semantics.byLabel(RegExp(r'^Room \d+, ')).evaluate().first;
+  final number =
+      int.parse(RegExp(r'^Room (\d+),').firstMatch(roomNode.label)!.group(1)!);
+  tester.semantics.tap(find.semantics.byLabel(roomNode.label));
+  await tester.pumpAndSettle();
+  expect(session.selectedRoom, number);
+  final room = session.dungeon.layout.roomByNumber(number);
+  expect(
+      find.textContaining('${room.width}×${room.height} sq'), findsOneWidget);
+  await tester.tap(find.bySemanticsLabel('Close room').last);
+  await tester.pumpAndSettle();
+  expect(session.selectedRoom, isNull);
+
+  // The loot peek opens the loot sheet; Reroll keeps the seed.
+  await tester.tap(find.bySemanticsLabel('Open loot sheet'));
+  await tester.pumpAndSettle();
+  expect(find.byType(LootSheet), findsOneWidget);
+  final beforeReroll = session.params;
+  // The sheet's body scrolls; on a landscape phone Reroll starts below it.
+  final reroll = find.bySemanticsLabel(RegExp(r'^Reroll')).last;
+  await tester.ensureVisible(reroll);
+  await tester.pumpAndSettle();
+  await tester.tap(reroll);
+  await tester.pumpAndSettle();
+  expect(session.params.seed, beforeReroll.seed);
+  expect(session.params.lootNonce, beforeReroll.lootNonce + 1);
+
+  // System back: the sheet, then the map, leaving the form with Close.
+  await _systemBack(tester);
+  expect(find.byType(LootSheet), findsNothing);
+  expect(_phoneMap, findsOneWidget);
+  await _systemBack(tester);
+  expect(_phoneMap, findsNothing);
+  expect(find.text('New dungeon'), findsOneWidget);
+  final params = session.params;
+  await tester.tap(find.bySemanticsLabel('Close'));
+  await tester.pumpAndSettle();
+  expect(_phoneMap, findsOneWidget);
+  expect(session.params, params);
+
+  expect(tester.takeException(), isNull);
+  semantics.dispose();
+}
+
+// ---------------------------------------------------------------------------
+// Desktop flow: everything lives in one ListView, so each step scrolls its
+// target into view first: widgets past the cache extent are not built at all
+// (at 1280x720 the loot panel is not built until it is scrolled near).
 
 final _list = find.byKey(GeneratorScreen.listKey);
 final _scrollable =
@@ -89,8 +226,9 @@ Future<void> _toggle(WidgetTester tester, String key, String title) async {
   expect(_toggled(title), !before, reason: '$title should flip');
 }
 
-/// Drives every control once and checks what each one is documented to do.
-Future<void> exerciseApp(WidgetTester tester) async {
+/// Drives every control of the desktop [GeneratorScreen] once and checks
+/// what each one is documented to do.
+Future<void> exerciseDesktopFlow(WidgetTester tester) async {
   final semantics = tester.ensureSemantics();
   final rules = _session(tester).rules;
 
