@@ -4,6 +4,20 @@ import 'package:flutter/widgets.dart';
 /// Which inspector tab is showing (Main.dc.html right panel).
 enum InspectorTab { loot, rooms }
 
+/// One undo step: the parameters, plus the notes and purposes that went
+/// with them. [notes] and [purposes] are brought up to date (from the live
+/// maps) whenever the session leaves this step, so a step left by a map
+/// change keeps the notes it had.
+class _Step {
+  _Step(this.params, Map<int, String> notes, Map<int, String> purposes)
+      : notes = Map.of(notes),
+        purposes = Map.of(purposes);
+
+  final DungeonParams params;
+  Map<int, String> notes;
+  Map<int, String> purposes;
+}
+
 /// Shared app state: the dungeon, its parameters, selection, view, zoom,
 /// palette, tool, notes and undo history. Lifted out of the old generator
 /// screen; state rules follow the script in Main.dc.html.
@@ -23,7 +37,7 @@ class DungeonSession extends ChangeNotifier {
         _palette = palette {
     generator = DungeonGenerator(rules: this.rules);
     dungeon = generator.generate(params);
-    _history.add(params);
+    _history.add(_Step(params, const {}, const {}));
   }
 
   /// Zoom factors, as the design's ZOOMS.
@@ -55,11 +69,34 @@ class DungeonSession extends ChangeNotifier {
   final Map<int, String> _notes = {};
   final Map<int, String> _purposeOverrides = {};
 
-  // History of parameter snapshots; the cursor marks the current one.
-  // setRules does not record history: undo restores params under the rules
-  // active at that time, so it is a settings change, not a dungeon edit.
-  final List<DungeonParams> _history = [];
+  String? _title;
+  int _resetCount = 0;
+  int _notesClearedCount = 0;
+
+  // History of parameter snapshots with their notes and purposes; the
+  // cursor marks the current one. setRules does not record history: undo
+  // restores params under the rules active at that time, so it is a
+  // settings change, not a dungeon edit.
+  final List<_Step> _history = [];
   int _cursor = 0;
+
+  /// The name the user gave this dungeon, or null for the generated one
+  /// (set by [reset]; a saved entry's title).
+  String? get title => _title;
+
+  /// What to call the dungeon: [title], or the generated `dungeon.name`.
+  String get displayName => _title ?? dungeon.name;
+
+  /// How many times [reset] has run. Listeners that mirror session state
+  /// elsewhere (the saved map style) compare it to tell a whole new
+  /// dungeon from an edit.
+  int get resetCount => _resetCount;
+
+  /// How many times a new map (Generate, or a seed, rooms, size or grid
+  /// change, a pasted dungeon) has thrown away notes or purposes that were
+  /// not empty. The app shows "DM notes cleared · Undo" when it goes up;
+  /// [undo] brings the notes back. Undo and redo never move it.
+  int get notesClearedCount => _notesClearedCount;
 
   /// DM or players map view.
   MapView get view => _view;
@@ -118,15 +155,30 @@ class DungeonSession extends ChangeNotifier {
 
   void _clearMapState() {
     _selectedRoom = null;
+    if (_notes.isNotEmpty || _purposeOverrides.isNotEmpty) {
+      _notesClearedCount++;
+    }
     _notes.clear();
     _purposeOverrides.clear();
   }
 
+  // Writes the live notes and purposes into the current step. Runs before
+  // anything that leaves the step (a new step, undo, redo), so the step
+  // keeps the notes it had when it was left.
+  void _stashNotes() {
+    final step = _history[_cursor];
+    step.notes = Map.of(_notes);
+    step.purposes = Map.of(_purposeOverrides);
+  }
+
+  // Records [p] as a new step after the current one, with the notes and
+  // purposes as they are now (after any clearing). Callers stash the old
+  // step's notes first, before they change anything.
   void _record(DungeonParams p) {
     if (_cursor < _history.length - 1) {
       _history.removeRange(_cursor + 1, _history.length);
     }
-    _history.add(p);
+    _history.add(_Step(p, _notes, _purposeOverrides));
     if (_history.length > historyLimit) {
       _history.removeRange(0, _history.length - historyLimit);
     }
@@ -137,6 +189,7 @@ class DungeonSession extends ChangeNotifier {
   /// size) clear selection, notes and purposes; CR and modifiers keep them.
   void apply(DungeonParams next) {
     if (next == params) return;
+    _stashNotes();
     final mapChanged = _mapChanged(params, next);
     dungeon = generator.withParams(dungeon, next);
     if (mapChanged) _clearMapState();
@@ -150,6 +203,7 @@ class DungeonSession extends ChangeNotifier {
   void generate([DungeonParams? from]) {
     final next = (from ?? params)
         .copyWith(seed: DungeonGenerator.randomSeed(), lootNonce: 0);
+    _stashNotes();
     dungeon = generator.generate(next);
     _clearMapState();
     _started = true;
@@ -159,31 +213,57 @@ class DungeonSession extends ChangeNotifier {
 
   /// New loot on the same map; keeps selection and notes.
   void rerollLoot() {
+    _stashNotes();
     dungeon = generator.rerollLoot(dungeon);
     _started = true;
     _record(dungeon.params);
     notifyListeners();
   }
 
-  void _restore(DungeonParams p) {
-    final mapChanged = _mapChanged(params, p);
-    dungeon = generator.generate(p);
-    if (mapChanged) _clearMapState();
+  // Moves to the step at [cursor]. Across a map change the selection
+  // clears and the notes and purposes become the ones that step had;
+  // otherwise (loot, CR, danger, modifiers) they stay as they are, so a
+  // note typed after a reroll survives undoing the reroll.
+  void _moveTo(int cursor) {
+    _stashNotes();
+    _cursor = cursor;
+    final step = _history[cursor];
+    final mapChanged = _mapChanged(params, step.params);
+    dungeon = generator.generate(step.params);
+    if (mapChanged) {
+      _selectedRoom = null;
+      _notes
+        ..clear()
+        ..addAll(step.notes);
+      _purposeOverrides
+        ..clear()
+        ..addAll(step.purposes);
+      _dropNotesForMissingRooms();
+    }
     notifyListeners();
   }
 
-  /// Steps back in history; does not add history.
+  /// Steps back in history; does not add history. Undoing a map change
+  /// brings back the notes and purposes the earlier map had.
   void undo() {
     if (!canUndo) return;
-    _cursor--;
-    _restore(_history[_cursor]);
+    _moveTo(_cursor - 1);
   }
 
-  /// Steps forward in history; does not add history.
+  /// Steps forward in history; does not add history. Redoing a map change
+  /// restores that map's notes (none, if it never had any).
   void redo() {
     if (!canRedo) return;
-    _cursor++;
-    _restore(_history[_cursor]);
+    _moveTo(_cursor + 1);
+  }
+
+  bool _hasRoom(int n) => dungeon.layout.rooms.any((room) => room.number == n);
+
+  // Rules can change between steps (setRules is not history), so a step's
+  // notes may name rooms the rebuilt map no longer has.
+  void _dropNotesForMissingRooms() {
+    _notes.removeWhere((n, _) => !_hasRoom(n));
+    _purposeOverrides.removeWhere((n, _) => !_hasRoom(n));
   }
 
   /// Switches house rules: rebuilds the generator, re-clamps rooms to the
@@ -199,14 +279,10 @@ class DungeonSession extends ChangeNotifier {
     generator = DungeonGenerator(rules: r);
     final next = params.withSize(params.size, r);
     dungeon = generator.generate(next);
-    if (_selectedRoom != null &&
-        !dungeon.layout.rooms.any((room) => room.number == _selectedRoom)) {
+    if (_selectedRoom != null && !_hasRoom(_selectedRoom!)) {
       _selectedRoom = null;
     }
-    _notes.removeWhere(
-        (n, _) => !dungeon.layout.rooms.any((room) => room.number == n));
-    _purposeOverrides.removeWhere(
-        (n, _) => !dungeon.layout.rooms.any((room) => room.number == n));
+    _dropNotesForMissingRooms();
   }
 
   /// Loads a shared dungeon (a pasted share code or seed): switches to
@@ -216,6 +292,7 @@ class DungeonSession extends ChangeNotifier {
   /// previous parameters. Map changes clear selection, notes and purposes
   /// as in [apply]. Notifies once.
   void loadShared(DungeonParams next, {HouseRules? rules}) {
+    _stashNotes();
     if (rules != null) _switchRules(rules);
     if (next != params) {
       final mapChanged = _mapChanged(params, next);
@@ -224,6 +301,55 @@ class DungeonSession extends ChangeNotifier {
       _record(next);
     }
     _started = true;
+    notifyListeners();
+  }
+
+  /// Replaces the whole dungeon, as when a saved entry is opened or a new
+  /// one is started: builds [params] with [rules] (default: the current
+  /// rules) exactly as given, with no clamping, so a saved entry rebuilds
+  /// as it was. Callers that pair old settings with other rules pass
+  /// `params.withSize(params.size, rules)` to keep the rooms in the band.
+  ///
+  /// History starts over with this dungeon as its only step. The selection
+  /// clears, the inspector shows Loot and the zoom goes back to 100%. The
+  /// notes and purposes become [notes] and [purposes], keeping only rooms
+  /// the dungeon has. [palette] (default: the current one) is the map
+  /// style, [title] the user's name for the dungeon (null for the
+  /// generated one) and [started] whether the phone flow opens on the map.
+  /// The view, tool and coordinate gutter are kept. [notesClearedCount] does
+  /// not move. Bumps [resetCount] and notifies once.
+  void reset({
+    required DungeonParams params,
+    HouseRules? rules,
+    Map<int, String> notes = const {},
+    Map<int, String> purposes = const {},
+    MapPalette? palette,
+    String? title,
+    bool started = true,
+  }) {
+    if (rules != null) {
+      this.rules = rules;
+      generator = DungeonGenerator(rules: rules);
+    }
+    dungeon = generator.generate(params);
+    _notes
+      ..clear()
+      ..addAll(notes);
+    _purposeOverrides
+      ..clear()
+      ..addAll(purposes);
+    _dropNotesForMissingRooms();
+    _history
+      ..clear()
+      ..add(_Step(params, _notes, _purposeOverrides));
+    _cursor = 0;
+    _selectedRoom = null;
+    _inspectorTab = InspectorTab.loot;
+    _zoomIndex = 1;
+    if (palette != null) _palette = palette;
+    _title = title;
+    _started = started;
+    _resetCount++;
     notifyListeners();
   }
 

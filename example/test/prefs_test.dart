@@ -15,6 +15,12 @@ class _BrokenStore implements PrefsStore {
   @override
   Future<void> setString(String key, String value) =>
       throw StateError('no plugin');
+
+  @override
+  Future<void> remove(String key) => throw StateError('no plugin');
+
+  @override
+  Future<Set<String>> keys() => throw StateError('no plugin');
 }
 
 void main() {

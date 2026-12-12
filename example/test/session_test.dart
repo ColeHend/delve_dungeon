@@ -289,4 +289,142 @@ void main() {
     expect(s.canUndo, isFalse);
     expect(s.started, isTrue);
   });
+  test('reset gives one history step, drops notes for missing rooms and '
+      'notifies once', () {
+    s.rerollLoot();
+    s.apply(s.params.copyWith(cr: 9));
+    s.selectRoom(2, openRoomsTab: true);
+    s.zoomIn();
+    final theirs = HouseRules.defaults().copyWith(goldPerCrPerRoom: 80);
+    final params = s.params.copyWith(seed: 1234, rooms: 6, lootNonce: 2);
+    final before = s.resetCount;
+    final cleared = s.notesClearedCount;
+    expect(
+        _count(
+            s,
+            () => s.reset(
+                  params: params,
+                  rules: theirs,
+                  notes: {1: 'entrance', 6: 'boss', 99: 'gone'},
+                  purposes: {2: 'Vault', 42: 'gone'},
+                  palette: MapPalette.night,
+                  title: 'Friday',
+                  started: false,
+                )),
+        1);
+    expect(s.params, params);
+    expect(s.rules, same(theirs));
+    expect(_fingerprint(s.dungeon),
+        _fingerprint(DungeonGenerator(rules: theirs).generate(params)));
+    expect(s.canUndo, isFalse);
+    expect(s.canRedo, isFalse);
+    expect(s.selectedRoom, isNull);
+    expect(s.inspectorTab, InspectorTab.loot);
+    expect(s.zoomLabel, '100%');
+    expect(s.notes, {1: 'entrance', 6: 'boss'});
+    expect(s.purposeOverrides, {2: 'Vault'});
+    expect(s.palette, MapPalette.night);
+    expect(s.title, 'Friday');
+    expect(s.displayName, 'Friday');
+    expect(s.started, isFalse);
+    expect(s.resetCount, before + 1);
+    expect(s.notesClearedCount, cleared);
+
+    // Defaults: current rules and palette, no notes, no title, started.
+    s.reset(params: const DungeonParams());
+    expect(s.rules, same(theirs));
+    expect(s.palette, MapPalette.night);
+    expect(s.notes, isEmpty);
+    expect(s.purposeOverrides, isEmpty);
+    expect(s.title, isNull);
+    expect(s.started, isTrue);
+    expect(s.resetCount, before + 2);
+  });
+
+  test('reset builds params exactly as given, without clamping', () {
+    final tight = HouseRules.defaults();
+    final band = tight.band(DungeonSize.small);
+    final params = const DungeonParams(size: DungeonSize.small)
+        .copyWith(rooms: band.maxRooms + 3);
+    s.reset(params: params, rules: tight);
+    expect(s.params.rooms, band.maxRooms + 3);
+  });
+
+  test('undo across a map change restores notes and redo clears them again',
+      () {
+    s.setNote(2, 'trap');
+    s.setPurpose(3, 'Vault');
+    s.apply(s.params.copyWith(seed: s.params.seed + 1));
+    expect(s.notes, isEmpty);
+    expect(s.purposeOverrides, isEmpty);
+    s.undo();
+    expect(s.notes, {2: 'trap'});
+    expect(s.purposeOverrides, {3: 'Vault'});
+    expect(s.selectedRoom, isNull);
+    s.redo();
+    expect(s.notes, isEmpty);
+    expect(s.purposeOverrides, isEmpty);
+
+    // Notes typed on the new map come back on redo after an undo.
+    s.setNote(1, 'new map');
+    s.undo();
+    expect(s.notes, {2: 'trap'});
+    s.redo();
+    expect(s.notes, {1: 'new map'});
+
+    // Generate too.
+    s.generate();
+    expect(s.notes, isEmpty);
+    s.undo();
+    expect(s.notes, {1: 'new map'});
+  });
+
+  test('undo of a loot-only change keeps notes typed since', () {
+    s.rerollLoot();
+    s.setNote(2, 'after reroll');
+    s.undo();
+    expect(s.notes, {2: 'after reroll'});
+    s.redo();
+    expect(s.notes, {2: 'after reroll'});
+  });
+
+  test('notesClearedCount moves only when notes or purposes were non-empty',
+      () {
+    expect(s.notesClearedCount, 0);
+    s.generate();
+    s.apply(s.params.copyWith(rooms: s.params.rooms - 1));
+    expect(s.notesClearedCount, 0);
+    s.setNote(2, 'x');
+    s.rerollLoot();
+    s.apply(s.params.copyWith(cr: s.params.cr + 1));
+    expect(s.notesClearedCount, 0);
+    s.generate();
+    expect(s.notesClearedCount, 1);
+    s.setPurpose(1, 'Shrine');
+    s.loadShared(s.params.copyWith(seed: s.params.seed + 1));
+    expect(s.notesClearedCount, 2);
+    // Undo brings them back and redo clears them again; neither counts.
+    s.undo();
+    expect(s.purposeOverrides, {1: 'Shrine'});
+    s.redo();
+    expect(s.purposeOverrides, isEmpty);
+    expect(s.notesClearedCount, 2);
+    // Neither does reset.
+    s.setNote(1, 'y');
+    s.reset(params: s.params.copyWith(seed: 5));
+    expect(s.notesClearedCount, 2);
+  });
+
+  test('displayName is the title, else the generated name', () {
+    expect(s.title, isNull);
+    expect(s.displayName, s.dungeon.name);
+    expect(s.displayName, dungeonName(s.params.seed));
+    s.reset(params: s.params, title: 'The Sunken Vault');
+    expect(s.displayName, 'The Sunken Vault');
+    // A new map keeps the title; reset without one drops it.
+    s.generate();
+    expect(s.displayName, 'The Sunken Vault');
+    s.reset(params: s.params);
+    expect(s.displayName, s.dungeon.name);
+  });
 }

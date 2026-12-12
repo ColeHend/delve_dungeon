@@ -12,6 +12,12 @@ abstract class PrefsStore {
 
   /// Stores [value] under [key].
   Future<void> setString(String key, String value);
+
+  /// Removes [key] and its value; nothing happens if it is not stored.
+  Future<void> remove(String key);
+
+  /// Every stored key.
+  Future<Set<String>> keys();
 }
 
 /// [PrefsStore] on the shared_preferences plugin (the async API, which
@@ -29,6 +35,12 @@ class SharedPrefsStore implements PrefsStore {
   @override
   Future<void> setString(String key, String value) =>
       _prefs.setString(key, value);
+
+  @override
+  Future<void> remove(String key) => _prefs.remove(key);
+
+  @override
+  Future<Set<String>> keys() => _prefs.getKeys();
 }
 
 /// [PrefsStore] in memory, for tests. Pass [values] to start with them;
@@ -45,6 +57,12 @@ class MemoryPrefsStore implements PrefsStore {
 
   @override
   Future<void> setString(String key, String value) async => values[key] = value;
+
+  @override
+  Future<void> remove(String key) async => values.remove(key);
+
+  @override
+  Future<Set<String>> keys() async => values.keys.toSet();
 }
 
 /// The demo's saved settings: the map style and the house rules (saved by
