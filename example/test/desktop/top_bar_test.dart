@@ -11,7 +11,7 @@ Future<DungeonSession> _pump(
   WidgetTester tester, {
   Size size = const Size(1280, 800),
   VoidCallback? onHouseRules,
-  VoidCallback? onExport,
+  ExportMenuActions? onExport,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -39,6 +39,12 @@ Future<DungeonSession> _pump(
 
 Finder _label(String label) => find.bySemanticsLabel(label);
 
+ExportMenuActions _recording(List<String> calls) => ExportMenuActions(
+      onCopyShareCode: () => calls.add('copy'),
+      onSaveMapPng: () => calls.add('save'),
+      onPasteShareCode: () => calls.add('paste'),
+    );
+
 void main() {
   setUpAll(loadBundledFonts);
 
@@ -64,13 +70,116 @@ void main() {
 
   testWidgets('House rules and Export are live once given callbacks',
       (tester) async {
-    var rules = 0, exports = 0;
-    await _pump(tester, onHouseRules: () => rules++, onExport: () => exports++);
+    var rules = 0;
+    final calls = <String>[];
+    await _pump(tester,
+        onHouseRules: () => rules++, onExport: _recording(calls));
     expect(find.byTooltip(kComingLaterTooltip), findsNothing);
     await tester.tap(find.text('House rules'));
-    await tester.tap(find.text('Export'));
     expect(rules, 1);
-    expect(exports, 1);
+    await tester.tap(find.text('Export'));
+    await tester.pumpAndSettle();
+    expect(find.text('Copy share code'), findsOneWidget);
+  });
+
+  testWidgets('Export menu: each item runs once and closes the menu',
+      (tester) async {
+    final semantics = tester.ensureSemantics();
+    final calls = <String>[];
+    await _pump(tester, onExport: _recording(calls));
+    expect(find.text('Copy share code'), findsNothing);
+
+    for (final (label, call) in const [
+      ('Copy share code', 'copy'),
+      ('Save map PNG', 'save'),
+      ('Paste share code', 'paste'),
+    ]) {
+      await tester.tap(find.text('Export'));
+      await tester.pumpAndSettle();
+      expect(find.text('Copy share code'), findsOneWidget);
+      expect(find.text('Save map PNG'), findsOneWidget);
+      expect(find.text('Paste share code'), findsOneWidget);
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      expect(calls.last, call);
+      expect(find.text('Copy share code'), findsNothing, reason: label);
+    }
+    expect(calls, ['copy', 'save', 'paste']);
+
+    // Clicking Export again closes an open menu.
+    await tester.tap(find.text('Export'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Export'));
+    await tester.pumpAndSettle();
+    expect(find.text('Copy share code'), findsNothing);
+    semantics.dispose();
+  });
+
+  testWidgets('Export menu is kit-styled, under the button', (tester) async {
+    await _pump(tester, onExport: _recording([]));
+    await tester.tap(find.text('Export'));
+    await tester.pumpAndSettle();
+    final button = tester.getRect(find
+        .ancestor(
+            of: find.text('Export'), matching: find.byType(DelveRaisedButton))
+        .first);
+    final copy = tester.getRect(find.byKey(ExportMenu.copyKey));
+    expect(copy.height, 36);
+    expect(copy.top, greaterThan(button.bottom));
+    expect(copy.top, lessThan(button.bottom + 20));
+    final text = tester.widget<Text>(find.text('Copy share code'));
+    final style =
+        DefaultTextStyle.of(tester.element(find.text('Copy share code')))
+            .style
+            .merge(text.style);
+    expect(style.fontSize, 13);
+    expect(style.fontWeight, FontWeight.w600);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Export menu: keyboard opens, moves, activates; Escape closes',
+      (tester) async {
+    final calls = <String>[];
+    await _pump(tester, onExport: _recording(calls));
+
+    // Tab to Export (past the tabs, tools and Undo / Redo, seed chip).
+    Future<void> focusExport() async {
+      for (var i = 0; i < 30; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        final focused = FocusManager.instance.primaryFocus?.context;
+        if (focused != null &&
+            find
+                .descendant(
+                    of: find.byWidget(focused.widget),
+                    matching: find.text('Export'))
+                .evaluate()
+                .isNotEmpty) {
+          return;
+        }
+      }
+      fail('Export never took focus');
+    }
+
+    await focusExport();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('Copy share code'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('Copy share code'), findsNothing);
+    expect(calls, isEmpty);
+
+    // Open again: the first row has focus, arrow down to Save map PNG.
+    await focusExport();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(calls, ['save']);
+    expect(find.text('Copy share code'), findsNothing);
   });
 
   testWidgets('tools: Select pressed, the rest disabled', (tester) async {

@@ -1,8 +1,11 @@
 import 'package:delve_dungeon/delve_dungeon.dart';
+import 'package:delve_dungeon_example/app/exporter.dart';
 import 'package:delve_dungeon_example/app/session.dart';
+import 'package:delve_dungeon_example/app/share_actions.dart';
 import 'package:delve_dungeon_example/app/shell.dart';
 import 'package:delve_dungeon_example/desktop/editor_screen.dart';
 import 'package:delve_dungeon_example/desktop/map_pane.dart';
+import 'package:delve_dungeon_example/desktop/top_bar.dart';
 import 'package:delve_dungeon_example/phone/loot_sheet.dart';
 import 'package:delve_dungeon_example/phone/map_screen.dart';
 import 'package:delve_dungeon_example/phone/new_dungeon_screen.dart';
@@ -24,6 +27,72 @@ import 'package:flutter_test/flutter_test.dart';
 // Controls are found by semantics label, ValueKey or text, never by widget
 // type, so the flow keeps working when a control's implementation changes.
 // The session is read only to check what a control did.
+
+// ---------------------------------------------------------------------------
+// Shared helpers for the share-code and map export steps.
+
+/// An in-memory system clipboard: answers Clipboard.setData / getData on
+/// the platform channel (every other platform call gets null). [install]
+/// removes it again at the end of the test.
+class FakeClipboard {
+  FakeClipboard._();
+
+  /// What the clipboard holds.
+  String? text;
+
+  /// Installs a fake clipboard holding [text] for the current test.
+  static FakeClipboard install(WidgetTester tester, {String? text}) {
+    final clip = FakeClipboard._()..text = text;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        clip.text = (call.arguments as Map)['text'] as String?;
+      }
+      // An empty clipboard answers null, as the platforms do.
+      if (call.method == 'Clipboard.getData') {
+        return clip.text == null ? null : {'text': clip.text};
+      }
+      return null;
+    });
+    addTearDown(() =>
+        messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    return clip;
+  }
+}
+
+/// Width and height from a PNG's IHDR chunk.
+(int, int) pngSize(Uint8List png) {
+  expect(png.sublist(1, 4), 'PNG'.codeUnits, reason: 'not a PNG');
+  final data = ByteData.sublistView(png);
+  return (data.getUint32(16), data.getUint32(20));
+}
+
+/// Taps [finder], which starts a map export, and waits until [exporter]
+/// has been called, then settles.
+///
+/// Rendering the PNG needs the engine (see renderDungeonMapPng): the tap
+/// and the app's code stay in the test's fake-async zone, and between
+/// frames the real clock runs for a moment so the engine can finish
+/// Picture.toImage and the PNG encoding.
+Future<void> tapAndWaitForExport(
+    WidgetTester tester, Finder finder, FakeMapExporter exporter) async {
+  final before = exporter.calls.length;
+  await tester.tap(finder);
+  for (var i = 0; i < 200 && exporter.calls.length == before; i++) {
+    await tester.pump();
+    await tester
+        .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+  }
+  expect(exporter.calls.length, before + 1, reason: 'no export call');
+  await tester.pumpAndSettle();
+}
+
+/// The [FakeMapExporter] the app under [of] uses, or null when it uses a
+/// real one (the integration test), whose save dialog the flows skip.
+FakeMapExporter? _fakeExporter(WidgetTester tester, Finder of) {
+  final exporter = MapExporterScope.of(tester.element(of));
+  return exporter is FakeMapExporter ? exporter : null;
+}
 
 /// Drives the app once, through the phone flow on a phone-sized window
 /// ([usesPhoneLayout]) and through the desktop editor otherwise.
@@ -63,7 +132,9 @@ Future<void> _tapInForm(WidgetTester tester, Finder finder) async {
 }
 
 /// Form -> Generate -> map -> a room -> close it -> loot sheet -> Reroll ->
-/// system back twice (sheet, then map) -> the form -> Close -> the map.
+/// system back twice (sheet, then map) -> the form -> Close -> the map ->
+/// the More menu's share-code round trip and (with a [FakeMapExporter])
+/// the map image.
 Future<void> exercisePhoneFlow(WidgetTester tester) async {
   final semantics = tester.ensureSemantics();
   expect(_phoneFlow, findsOneWidget);
@@ -147,8 +218,63 @@ Future<void> exercisePhoneFlow(WidgetTester tester) async {
   expect(_phoneMap, findsOneWidget);
   expect(session.params, params);
 
+  await _phoneExport(tester, session);
+
   expect(tester.takeException(), isNull);
   semantics.dispose();
+}
+
+/// More menu: Copy share code, a new dungeon, Paste share code brings the
+/// copied one back (one undo step), and Save map PNG / Share map image
+/// when the app runs with a [FakeMapExporter].
+Future<void> _phoneExport(WidgetTester tester, DungeonSession session) async {
+  final clip = FakeClipboard.install(tester);
+  Future<void> openMore() async {
+    await tester.tap(find.bySemanticsLabel('More actions'));
+    await tester.pumpAndSettle();
+  }
+
+  // Each row sits in the sheet's scroll view (short on a landscape phone).
+  Future<void> tapRow(String key) async {
+    final row = find.byKey(ValueKey(key));
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+  }
+
+  final copied = session.params;
+  final summary = session.dungeon.summary;
+  await openMore();
+  await tapRow('more-copy-share-code');
+  expect(find.text(kShareCodeCopied), findsOneWidget);
+  final parsed = ShareCode.parse(clip.text!) as ShareCodeContent;
+  expect(parsed.params, copied);
+
+  await tester.tap(find.bySemanticsLabel('Regenerate'));
+  await tester.pumpAndSettle();
+  expect(session.params, isNot(copied));
+
+  await openMore();
+  await tapRow('more-paste-share-code');
+  expect(find.text(kDungeonLoaded), findsOneWidget);
+  expect(session.params, copied);
+  expect(session.dungeon.summary, summary);
+  expect(find.text(session.dungeon.name), findsOneWidget);
+
+  final fake = _fakeExporter(tester, _phoneFlow);
+  if (fake != null) {
+    await openMore();
+    final row = find.byKey(const ValueKey('more-save-map'));
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    await tapAndWaitForExport(tester, row, fake);
+    expect(fake.calls.last.suggestedName, mapFileName(session.dungeon.name));
+    final layout = session.dungeon.layout;
+    expect(pngSize(fake.calls.last.bytes),
+        (layout.width * 48, layout.height * 48));
+    expect(find.text(kMapSaved), findsOneWidget);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -240,7 +366,9 @@ void _unfocus(WidgetTester tester) =>
 
 /// Drives the desktop [EditorScreen] at the current window size: every
 /// generator control, a map room and the inspector, zoom, the seed chip,
-/// Undo / Redo and Generate, checking the meta line after each change.
+/// Undo / Redo and Generate, checking the meta line after each change; then
+/// the Export menu's share-code round trip and (with a [FakeMapExporter])
+/// Save map PNG.
 Future<void> exerciseDesktopFlow(WidgetTester tester) async {
   final semantics = tester.ensureSemantics();
   expect(_editor, findsOneWidget);
@@ -428,20 +556,10 @@ Future<void> exerciseDesktopFlow(WidgetTester tester) async {
   _expectMeta(tester);
 
   // Copy seed puts it on the clipboard.
-  String? clipboard;
-  final messenger = tester.binding.defaultBinaryMessenger;
-  messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-    if (call.method == 'Clipboard.setData') {
-      clipboard = (call.arguments as Map)['text'] as String?;
-    }
-    if (call.method == 'Clipboard.getData') return {'text': clipboard};
-    return null;
-  });
-  addTearDown(
-      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+  final clip = FakeClipboard.install(tester);
   final seed = _params(tester).seed;
   await _tapLabel(tester, 'Copy seed ${formatSeed(seed)}');
-  expect(clipboard, formatSeed(seed));
+  expect(clip.text, formatSeed(seed));
   expect(find.text('Seed copied'), findsOneWidget);
 
   // Undo steps back one change, Redo returns the identical dungeon.
@@ -466,6 +584,46 @@ Future<void> exerciseDesktopFlow(WidgetTester tester) async {
   _expectMeta(tester);
   expect(find.bySemanticsLabel('Copy seed ${formatSeed(generated.seed)}'),
       findsOneWidget);
+
+  // Export > Copy share code, a new dungeon, Export > Paste share code: the
+  // copied dungeon is back, and one Undo returns to the new one.
+  Future<void> exportItem(Key key) async {
+    await _tap(tester, find.text('Export'));
+    expect(find.byKey(key), findsOneWidget);
+    await tester.tap(find.byKey(key));
+    await tester.pumpAndSettle();
+  }
+
+  final shared = _params(tester);
+  final sharedMeta = _meta(tester);
+  await exportItem(ExportMenu.copyKey);
+  expect(find.text(kShareCodeCopied), findsOneWidget);
+  expect((ShareCode.parse(clip.text!) as ShareCodeContent).params, shared);
+  await _tapLabel(tester, 'Generate dungeon');
+  final other = _params(tester);
+  expect(other, isNot(shared));
+  await exportItem(ExportMenu.pasteKey);
+  expect(find.text(kDungeonLoaded), findsOneWidget);
+  expect(_params(tester), shared);
+  expect(_meta(tester), sharedMeta);
+  _expectMeta(tester);
+  await _tapLabel(tester, 'Undo');
+  expect(_params(tester), other);
+  await _tapLabel(tester, 'Redo');
+  expect(_params(tester), shared);
+
+  // Export > Save map PNG, with a fake exporter only.
+  final fake = _fakeExporter(tester, _editor);
+  if (fake != null) {
+    await _tap(tester, find.text('Export'));
+    await tapAndWaitForExport(tester, find.byKey(ExportMenu.saveKey), fake);
+    final layout = _session(tester).dungeon.layout;
+    expect(pngSize(fake.calls.last.bytes),
+        (layout.width * 48, layout.height * 48));
+    expect(fake.calls.last.suggestedName,
+        mapFileName(_session(tester).dungeon.name));
+    expect(find.text(kMapSaved), findsOneWidget);
+  }
 
   expect(tester.takeException(), isNull);
   semantics.dispose();

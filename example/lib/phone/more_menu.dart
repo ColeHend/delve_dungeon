@@ -1,16 +1,31 @@
 import 'package:delve_dungeon/delve_dungeon.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../app/exporter.dart';
 import '../app/session.dart';
+import '../app/share_actions.dart';
+
+/// Label of the More menu's map image row: "Share map image" where the
+/// image goes to the share sheet (Android, iOS), else "Save map PNG".
+/// Follows [defaultTargetPlatform], so tests can switch it.
+String mapImageRowLabel() => PlatformMapExporter.sharesOn(defaultTargetPlatform)
+    ? 'Share map image'
+    : 'Save map PNG';
 
 /// Opens the phone map's "More actions" menu (the header's ⋯ button in
-/// Phone-Map.dc.html): a small sheet with Copy seed, Map style and Show
-/// coordinates.
+/// Phone-Map.dc.html): a small sheet with Copy seed, Copy / Paste share
+/// code, Share map image (Save map PNG off Android and iOS), Map style and
+/// Show coordinates.
+///
+/// The share-code and image rows close the sheet first, then run their
+/// action (app/share_actions.dart) against [context], which stays mounted.
 Future<void> showMoreMenu(BuildContext context) {
   final session = DungeonScope.read(context);
   final messenger = ScaffoldMessenger.maybeOf(context);
+  final exporter = MapExporterScope.of(context);
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -22,7 +37,13 @@ Future<void> showMoreMenu(BuildContext context) {
     elevation: 0,
     barrierColor: DelveColors.scrim,
     barrierLabel: 'Close menu',
-    builder: (context) => MoreMenu(session: session, messenger: messenger),
+    builder: (_) => MoreMenu(
+      session: session,
+      messenger: messenger,
+      onCopyShareCode: () => copyShareCode(context, session),
+      onPasteShareCode: () => pasteShareCode(context, session),
+      onSaveMapImage: () => saveMapPng(context, session, exporter),
+    ),
   );
 }
 
@@ -35,11 +56,37 @@ TextStyle _rowLabel() => GoogleFonts.getFont('Inter',
 /// kit's pills and switch; there is no artboard for the menu itself.
 class MoreMenu extends StatelessWidget {
   /// The menu for [session]. [messenger] shows "Seed copied" after the
-  /// sheet closes.
-  const MoreMenu({super.key, required this.session, this.messenger});
+  /// sheet closes. Rows whose callback is null are left out; each given
+  /// callback runs after the sheet has closed.
+  const MoreMenu({
+    super.key,
+    required this.session,
+    this.messenger,
+    this.onCopyShareCode,
+    this.onPasteShareCode,
+    this.onSaveMapImage,
+  });
 
+  /// The session the rows act on.
   final DungeonSession session;
+
+  /// Shows the "Seed copied" SnackBar.
   final ScaffoldMessengerState? messenger;
+
+  /// "Copy share code".
+  final VoidCallback? onCopyShareCode;
+
+  /// "Paste share code".
+  final VoidCallback? onPasteShareCode;
+
+  /// "Share map image" / "Save map PNG" ([mapImageRowLabel]).
+  final VoidCallback? onSaveMapImage;
+
+  /// Closes the sheet, then runs [action].
+  Future<void> _closeThen(BuildContext context, VoidCallback action) async {
+    await Navigator.of(context).maybePop();
+    action();
+  }
 
   Future<void> _copySeed(BuildContext context) async {
     final navigator = Navigator.of(context);
@@ -74,7 +121,26 @@ class MoreMenu extends StatelessWidget {
                     style: DelveText.mono(13, color: DelveColors.muted)),
                 onTap: () => _copySeed(context),
               ),
-              // Export goes here (a later phase).
+              if (onCopyShareCode != null)
+                _MenuRow(
+                  key: const ValueKey('more-copy-share-code'),
+                  leading: const DelveIcon(DelveIcons.copy, size: 20),
+                  label: 'Copy share code',
+                  onTap: () => _closeThen(context, onCopyShareCode!),
+                ),
+              if (onPasteShareCode != null)
+                _MenuRow(
+                  key: const ValueKey('more-paste-share-code'),
+                  label: 'Paste share code',
+                  onTap: () => _closeThen(context, onPasteShareCode!),
+                ),
+              if (onSaveMapImage != null)
+                _MenuRow(
+                  key: const ValueKey('more-save-map'),
+                  leading: const DelveIcon(DelveIcons.export, size: 20),
+                  label: mapImageRowLabel(),
+                  onTap: () => _closeThen(context, onSaveMapImage!),
+                ),
               Semantics(
                 container: true,
                 explicitChildNodes: true,

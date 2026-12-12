@@ -1,0 +1,7 @@
+# Test tags for `flutter test`.
+tags:
+  # Pixel comparisons against PNGs in test/goldens/. Rendered on Linux only
+  # (text rasterises differently elsewhere). Run just these with
+  # `flutter test --tags golden`, skip them with `--exclude-tags golden`,
+  # and refresh the images with `flutter test --tags golden --update-goldens`.
+  golden:

@@ -160,6 +160,11 @@ class DelveShadows {
     BoxShadow(color: Color(0x80000000), offset: Offset(0, -12), blurRadius: 34),
   ];
 
+  /// A centred dialog card: the sheet's depth, cast downward.
+  static const dialog = [
+    BoxShadow(color: Color(0x80000000), offset: Offset(0, 12), blurRadius: 34),
+  ];
+
   /// The peeking loot sheet under the phone map.
   static const peek = [
     BoxShadow(color: Color(0x73000000), offset: Offset(0, -10), blurRadius: 30),

@@ -240,4 +240,53 @@ void main() {
     s.generate();
     expect(s.started, isTrue);
   });
+
+  test('palette constructor parameter sets the starting map style', () {
+    expect(s.palette, MapPalette.classicBlue);
+    expect(DungeonSession(palette: MapPalette.night).palette, MapPalette.night);
+  });
+
+  test('loadShared applies params as one undo step and notifies once', () {
+    final before = s.params;
+    final fp = _fingerprint(s.dungeon);
+    s.selectRoom(2);
+    s.setNote(2, 'x');
+    final next = before.copyWith(seed: before.seed + 7, cr: 11, lootNonce: 3);
+    expect(_count(s, () => s.loadShared(next)), 1);
+    expect(s.params, next);
+    expect(s.started, isTrue);
+    expect(s.selectedRoom, isNull);
+    expect(s.notes, isEmpty);
+    expect(_fingerprint(s.dungeon),
+        _fingerprint(DungeonGenerator(rules: s.rules).generate(next)));
+    expect(s.canUndo, isTrue);
+    s.undo();
+    expect(s.params, before);
+    expect(_fingerprint(s.dungeon), fp);
+    expect(s.canUndo, isFalse);
+    s.redo();
+    expect(s.params, next);
+  });
+
+  test('loadShared with rules switches rules and builds the same dungeon', () {
+    final theirs = HouseRules.defaults()
+        .copyWith(goldPerCrPerRoom: 100, topPrizes: 2, bossBonus: 6);
+    final source = DungeonSession(rules: theirs)..generate();
+    final next = source.params;
+    expect(_count(s, () => s.loadShared(next, rules: theirs)), 1);
+    expect(s.rules, same(theirs));
+    expect(s.params, next);
+    expect(_fingerprint(s.dungeon), _fingerprint(source.dungeon));
+    // One history step: undo goes back to the old parameters (under the
+    // new rules; rules are not history).
+    s.undo();
+    expect(s.canUndo, isFalse);
+    expect(s.rules, same(theirs));
+  });
+
+  test('loadShared with the current params records nothing', () {
+    s.loadShared(s.params);
+    expect(s.canUndo, isFalse);
+    expect(s.started, isTrue);
+  });
 }

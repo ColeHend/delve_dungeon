@@ -1,3 +1,4 @@
+import 'package:delve_dungeon_example/app/exporter.dart';
 import 'package:delve_dungeon_example/app/shell.dart';
 import 'package:delve_dungeon_example/desktop/editor_screen.dart';
 import 'package:delve_dungeon_example/main.dart';
@@ -38,7 +39,9 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
 
-      await tester.pumpWidget(const DelveDemo());
+      // A fake exporter, so the flows' Save map PNG step runs (the real
+      // one would open a save dialog or share sheet).
+      await tester.pumpWidget(DelveDemo(exporter: FakeMapExporter()));
       await tester.pumpAndSettle();
 
       // The layout the window size calls for.

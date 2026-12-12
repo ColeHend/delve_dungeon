@@ -1,11 +1,16 @@
 import 'package:delve_dungeon/delve_dungeon.dart';
+import 'package:delve_dungeon_example/app/exporter.dart';
 import 'package:delve_dungeon_example/app/session.dart';
+import 'package:delve_dungeon_example/app/share_actions.dart';
 import 'package:delve_dungeon_example/phone/map_screen.dart';
+import 'package:delve_dungeon_example/phone/more_menu.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../test/support/fonts.dart';
+import '../support/app_flow.dart';
 
 // The phone map screen (Phone-Map.dc.html) with its room sheet
 // (Phone-Room.dc.html), loot sheet (Phone-Loot.dc.html) and More menu, on
@@ -23,6 +28,7 @@ const _params = DungeonParams(
 
 class _Harness {
   late DungeonSession session;
+  final exporter = FakeMapExporter();
   int backs = 0;
 }
 
@@ -35,9 +41,12 @@ Future<_Harness> _pump(WidgetTester tester, Size size,
   addTearDown(h.session.dispose);
   await tester.pumpWidget(DungeonScope(
     session: h.session,
-    child: MaterialApp(
-      theme: delveTheme(),
-      home: PhoneMapScreen(onBack: () => h.backs++),
+    child: MapExporterScope(
+      exporter: h.exporter,
+      child: MaterialApp(
+        theme: delveTheme(),
+        home: PhoneMapScreen(onBack: () => h.backs++),
+      ),
     ),
   ));
   await tester.pumpAndSettle();
@@ -333,6 +342,109 @@ void main() {
       semantics.dispose();
     });
   }
+
+  testWidgets('More menu share rows at 390x844', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final h = await _pump(tester, const Size(390, 844));
+    final clip = FakeClipboard.install(tester);
+    final start = h.session.params;
+    final startSummary = h.session.dungeon.summary;
+
+    Future<void> tapRow(String key) async {
+      await _tapLabel(tester, 'More actions');
+      final row = find.byKey(ValueKey(key));
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+    }
+
+    // Every row, the old ones kept, in order.
+    await _tapLabel(tester, 'More actions');
+    final rows = [
+      'Copy seed',
+      'Copy share code',
+      'Paste share code',
+      'Share map image',
+      'Map style',
+      'Show coordinates',
+    ];
+    for (final r in rows) {
+      expect(find.text(r), findsOneWidget, reason: r);
+    }
+    for (var i = 1; i < rows.length; i++) {
+      expect(tester.getTopLeft(find.text(rows[i])).dy,
+          greaterThan(tester.getTopLeft(find.text(rows[i - 1])).dy));
+    }
+    for (final key in [
+      'more-copy-share-code',
+      'more-paste-share-code',
+      'more-save-map'
+    ]) {
+      expect(tester.getSize(find.byKey(ValueKey(key))).height,
+          greaterThanOrEqualTo(52));
+    }
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    // Copy share code closes the sheet and copies.
+    await tapRow('more-copy-share-code');
+    expect(find.text('Map style'), findsNothing);
+    expect(find.text(kShareCodeCopied), findsOneWidget);
+    expect((ShareCode.parse(clip.text!)! as ShareCodeContent).params, start);
+
+    // A new dungeon, then Paste share code brings the copied one back.
+    await _tapLabel(tester, 'Regenerate');
+    expect(h.session.params, isNot(start));
+    await tapRow('more-paste-share-code');
+    expect(find.text(kDungeonLoaded), findsOneWidget);
+    expect(h.session.params, start);
+    expect(h.session.dungeon.summary, startSummary);
+    expect(find.text(h.session.dungeon.name), findsOneWidget);
+
+    // Garbage: the error, nothing changes.
+    clip.text = 'not a code';
+    await tapRow('more-paste-share-code');
+    expect(find.text(kNotAShareCode), findsOneWidget);
+    expect(h.session.params, start);
+
+    // Share map image (Android): the sheet closes, the fake gets the PNG.
+    h.exporter.outcome = ExportOutcome.shared;
+    await _tapLabel(tester, 'More actions');
+    final save = find.byKey(const ValueKey('more-save-map'));
+    await tester.ensureVisible(save);
+    await tester.pumpAndSettle();
+    await tapAndWaitForExport(tester, save, h.exporter);
+    expect(find.text('Map style'), findsNothing);
+    expect(find.text(kMapShared), findsOneWidget);
+    final layout = h.session.dungeon.layout;
+    expect(pngSize(h.exporter.calls.single.bytes),
+        (layout.width * 48, layout.height * 48));
+    expect(h.exporter.calls.single.suggestedName,
+        mapFileName(h.session.dungeon.name));
+
+    expect(tester.takeException(), isNull);
+    semantics.dispose();
+  });
+
+  testWidgets('More menu says Save map PNG off Android and iOS',
+      (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    try {
+      await _pump(tester, const Size(390, 844));
+      await _tapLabel(tester, 'More actions');
+      expect(find.text('Save map PNG'), findsOneWidget);
+      expect(find.text('Share map image'), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    expect(mapImageRowLabel(), 'Share map image');
+    debugDefaultTargetPlatformOverride = null;
+    expect(mapImageRowLabel(), 'Share map image', reason: 'tests: Android');
+  });
 
   testWidgets('crowded grid shows the warning instead of the hint',
       (tester) async {

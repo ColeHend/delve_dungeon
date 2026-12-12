@@ -30,6 +30,19 @@ class SizeBand {
       ? minRooms
       : (rooms > stepperMaxRooms ? stepperMaxRooms : rooms);
 
+  @override
+  bool operator ==(Object other) =>
+      other is SizeBand &&
+      minRooms == other.minRooms &&
+      maxRooms == other.maxRooms &&
+      stepperMaxRooms == other.stepperMaxRooms &&
+      minItems == other.minItems &&
+      maxItems == other.maxItems;
+
+  @override
+  int get hashCode =>
+      Object.hash(minRooms, maxRooms, stepperMaxRooms, minItems, maxItems);
+
   Map<String, Object?> toJson() => {
         'minRooms': minRooms,
         'maxRooms': maxRooms,
@@ -57,6 +70,15 @@ class ScoreBand {
   final int minScore;
   final Rarity rarity;
 
+  @override
+  bool operator ==(Object other) =>
+      other is ScoreBand &&
+      minScore == other.minScore &&
+      rarity == other.rarity;
+
+  @override
+  int get hashCode => Object.hash(minScore, rarity);
+
   Map<String, Object?> toJson() =>
       {'minScore': minScore, 'rarity': rarity.name};
 
@@ -73,6 +95,13 @@ class RarityCap {
 
   final int maxCr;
   final Rarity cap;
+
+  @override
+  bool operator ==(Object other) =>
+      other is RarityCap && maxCr == other.maxCr && cap == other.cap;
+
+  @override
+  int get hashCode => Object.hash(maxCr, cap);
 
   Map<String, Object?> toJson() => {'maxCr': maxCr, 'cap': cap.name};
 
@@ -186,6 +215,125 @@ class HouseRules {
   final Map<Rarity, List<String>> itemPools;
 
   SizeBand band(DungeonSize size) => sizes[size]!;
+
+  /// Most rooms any size band may ask for (the grid caps out at 60×60).
+  static const maxRoomsLimit = 100;
+
+  /// Most loot items any size band may ask for.
+  static const maxItemsLimit = 50;
+
+  /// Highest loot score a score band may start at.
+  static const maxScoreLimit = 200;
+
+  /// Most top prizes or runner-ups per dungeon.
+  static const maxPrizesLimit = 20;
+
+  /// Most entries in one rarity's item pool, and the longest item name.
+  static const maxPoolSize = 200;
+  static const maxItemNameLength = 80;
+
+  /// What is wrong with these rules, in plain words; empty when they are
+  /// usable. Ranges must run low to high, and every number stays within
+  /// the limits above, so rules read from a share code (or typed on the
+  /// House rules page) can never ask the generator for a runaway amount of
+  /// rooms or loot.
+  List<String> validate() {
+    final problems = <String>[];
+    bool within(int v, int lo, int hi) => v >= lo && v <= hi;
+    for (final size in DungeonSize.values) {
+      final b = sizes[size];
+      if (b == null) {
+        problems.add('${size.label}: missing.');
+        continue;
+      }
+      if (!within(b.minRooms, 1, maxRoomsLimit) ||
+          !within(b.maxRooms, b.minRooms, maxRoomsLimit) ||
+          !within(b.stepperMaxRooms, b.maxRooms, maxRoomsLimit)) {
+        problems.add('${size.label}: rooms must run low to high, '
+            '1–$maxRoomsLimit.');
+      }
+      if (!within(b.minItems, 0, maxItemsLimit) ||
+          !within(b.maxItems, b.minItems, maxItemsLimit)) {
+        problems.add('${size.label}: items must run low to high, '
+            '0–$maxItemsLimit.');
+      }
+    }
+    for (var i = 0; i < scoreBands.length; i++) {
+      final s = scoreBands[i].minScore;
+      if (!within(s, 0, maxScoreLimit) ||
+          (i > 0 && s <= scoreBands[i - 1].minScore)) {
+        problems.add('Score bands must rise, 0–$maxScoreLimit.');
+        break;
+      }
+    }
+    for (final c in caps) {
+      if (!within(c.maxCr, 1, 30)) {
+        problems.add('Rarity caps must name a CR from 1 to 30.');
+        break;
+      }
+    }
+    if (!within(bossBonus, 0, 50) || !within(noCombatBonus, 0, 50)) {
+      problems.add('Modifier bonuses must be 0–50.');
+    }
+    if (!within(deadEndGoldMultiplier, 1, 10)) {
+      problems.add('Dead end gold multiplier must be 1–10.');
+    }
+    if (!within(goldPerCrPerRoom, 0, 10000)) {
+      problems.add('Gold per CR per room must be 0–10000.');
+    }
+    if (!within(topPrizes, 0, maxPrizesLimit) ||
+        !within(runnerUpMin, 0, maxPrizesLimit) ||
+        !within(runnerUpMax, runnerUpMin, maxPrizesLimit)) {
+      problems.add('Prize counts must run low to high, 0–$maxPrizesLimit.');
+    }
+    for (final pool in itemPools.values) {
+      if (pool.length > maxPoolSize ||
+          pool.any((n) => n.isEmpty || n.length > maxItemNameLength)) {
+        problems.add('Item pools hold up to $maxPoolSize names of '
+            '1–$maxItemNameLength characters.');
+        break;
+      }
+    }
+    return problems;
+  }
+
+  /// Rules are equal when every number, band, cap and item pool matches
+  /// (order of score bands, caps and pool entries included), so rules read
+  /// back from [toJson] equal the rules that wrote it.
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is HouseRules &&
+          bossBonus == other.bossBonus &&
+          noCombatBonus == other.noCombatBonus &&
+          deadEndGoldMultiplier == other.deadEndGoldMultiplier &&
+          goldPerCrPerRoom == other.goldPerCrPerRoom &&
+          topPrizes == other.topPrizes &&
+          runnerUpMin == other.runnerUpMin &&
+          runnerUpMax == other.runnerUpMax &&
+          _mapEquals(sizes, other.sizes, (a, b) => a == b) &&
+          _listEquals(scoreBands, other.scoreBands) &&
+          _listEquals(caps, other.caps) &&
+          _mapEquals(itemPools, other.itemPools, _listEquals);
+
+  @override
+  int get hashCode => Object.hash(
+        bossBonus,
+        noCombatBonus,
+        deadEndGoldMultiplier,
+        goldPerCrPerRoom,
+        topPrizes,
+        runnerUpMin,
+        runnerUpMax,
+        Object.hashAllUnordered(
+            [for (final e in sizes.entries) Object.hash(e.key, e.value)]),
+        Object.hashAll(scoreBands),
+        Object.hashAll(caps),
+        Object.hashAllUnordered([
+          for (final e in itemPools.entries)
+            Object.hash(e.key, Object.hashAll(e.value)),
+        ]),
+      );
 
   /// The rarity band a loot score lands in, before any cap.
   Rarity rarityForScore(int score) {
@@ -359,6 +507,25 @@ class HouseRules {
       itemPools: pools,
     );
   }
+}
+
+bool _listEquals<T>(List<T> a, List<T> b) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
+bool _mapEquals<K, V>(Map<K, V> a, Map<K, V> b, bool Function(V, V) equals) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (final e in a.entries) {
+    if (!b.containsKey(e.key)) return false;
+    if (!equals(e.value, b[e.key] as V)) return false;
+  }
+  return true;
 }
 
 int _int(Object? value, int fallback) =>

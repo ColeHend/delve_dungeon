@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app/session.dart';
+import '../app/share_actions.dart';
 import 'generator_panel.dart';
 import 'inspector.dart';
 import 'map_pane.dart';
@@ -44,6 +45,9 @@ class RedoParamsIntent extends Intent {
 /// parameters (Cmd on macOS too), except while a text field has focus,
 /// where the keys keep their text-editing meaning. Focus traverses the top
 /// bar, the settings, the map pane and then the inspector.
+///
+/// The top bar's Export menu copies or pastes a share code and saves the
+/// map as a PNG (app/share_actions.dart).
 ///
 /// Reads the session from [DungeonScope].
 class EditorScreen extends StatefulWidget {
@@ -128,7 +132,17 @@ class _EditorScreenState extends State<EditorScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _ordered(1, const EditorTopBar()),
+                  _ordered(
+                    1,
+                    EditorTopBar(
+                      onExport: ExportMenuActions(
+                        onCopyShareCode: () => copyShareCode(context, session),
+                        onSaveMapPng: () => saveMapPng(context, session),
+                        onPasteShareCode: () =>
+                            pasteShareCode(context, session),
+                      ),
+                    ),
+                  ),
                   Expanded(
                     child: LayoutBuilder(
                       builder: (context, constraints) =>

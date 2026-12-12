@@ -3,12 +3,33 @@ import 'dart:math' as math;
 import 'package:delve_dungeon/delve_dungeon.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 import '../app/session.dart';
 
 /// Tooltip on top-bar controls that a later build wires up (House rules,
 /// Export).
 const String kComingLaterTooltip = 'Coming in a later build';
+
+/// What the desktop Export menu's items do.
+@immutable
+class ExportMenuActions {
+  /// The three Export menu actions.
+  const ExportMenuActions({
+    required this.onCopyShareCode,
+    required this.onSaveMapPng,
+    required this.onPasteShareCode,
+  });
+
+  /// "Copy share code".
+  final VoidCallback onCopyShareCode;
+
+  /// "Save map PNG".
+  final VoidCallback onSaveMapPng;
+
+  /// "Paste share code" (below the divider).
+  final VoidCallback onPasteShareCode;
+}
 
 /// The desktop editor's header (Main.dc.html lines 24-47, with the nav tabs
 /// of Rules.dc.html lines 32-36 in place of Main's breadcrumb).
@@ -23,15 +44,16 @@ const String kComingLaterTooltip = 'Coming in a later build';
 /// Reads the session from [DungeonScope].
 class EditorTopBar extends StatelessWidget {
   /// Creates the bar. [onHouseRules] and [onExport] are null until those
-  /// screens exist; the controls are then drawn at opacity .45 with the
-  /// tooltip [kComingLaterTooltip].
+  /// features are wired; the controls are then drawn at opacity .45 with
+  /// the tooltip [kComingLaterTooltip].
   const EditorTopBar({super.key, this.onHouseRules, this.onExport});
 
   /// Opens the House rules page, or null to show the tab disabled.
   final VoidCallback? onHouseRules;
 
-  /// Opens the export dialog, or null to show the button disabled.
-  final VoidCallback? onExport;
+  /// The Export menu's actions, or null to show the button disabled. The
+  /// Export button opens an [ExportMenu] anchored under it.
+  final ExportMenuActions? onExport;
 
   @override
   Widget build(BuildContext context) {
@@ -93,15 +115,166 @@ class EditorTopBar extends StatelessWidget {
               const SizedBox(width: 8),
               _maybeComingLater(
                 enabled: onExport != null,
-                child: DelveRaisedButton(
-                  label: 'Export',
-                  icon: const DelveIcon(DelveIcons.export),
-                  onPressed: onExport,
-                ),
+                child: onExport == null
+                    ? const DelveRaisedButton(
+                        label: 'Export',
+                        icon: DelveIcon(DelveIcons.export),
+                      )
+                    : ExportMenu(actions: onExport!),
               ),
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// The Export button and its menu (no artboard; built from the kit): a
+/// #182030 panel, r10, #2E3950 border, 4 px padding, opening 6 px under
+/// the button. Rows are 36 px tall with padding 0 12, a 16 px icon and
+/// Inter 13/600; hover and keyboard focus light them #1B2332. Items:
+/// "Copy share code", "Save map PNG", a divider, "Paste share code".
+///
+/// Opening the menu focuses its first row; arrow keys move between rows,
+/// Enter or Space activates one and Escape closes the menu.
+class ExportMenu extends StatefulWidget {
+  /// The Export button for [actions].
+  const ExportMenu({super.key, required this.actions});
+
+  /// What the rows do.
+  final ExportMenuActions actions;
+
+  /// Key of the "Copy share code" row.
+  static const copyKey = ValueKey('export-copy-share-code');
+
+  /// Key of the "Save map PNG" row.
+  static const saveKey = ValueKey('export-save-png');
+
+  /// Key of the "Paste share code" row.
+  static const pasteKey = ValueKey('export-paste-share-code');
+
+  @override
+  State<ExportMenu> createState() => _ExportMenuState();
+}
+
+class _ExportMenuState extends State<ExportMenu> {
+  final _controller = MenuController();
+  final _firstItem = FocusNode(debugLabel: 'Export menu first item');
+
+  @override
+  void dispose() {
+    _firstItem.dispose();
+    super.dispose();
+  }
+
+  void _toggle() {
+    if (_controller.isOpen) {
+      _controller.close();
+    } else {
+      _controller.open();
+    }
+  }
+
+  void _focusFirst() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _controller.isOpen) _firstItem.requestFocus();
+      });
+
+  static ButtonStyle _itemStyle() => ButtonStyle(
+        minimumSize: const WidgetStatePropertyAll(Size(180, 36)),
+        maximumSize: const WidgetStatePropertyAll(Size(double.infinity, 36)),
+        padding:
+            const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 12)),
+        textStyle: WidgetStatePropertyAll(GoogleFonts.getFont('Inter',
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            height: DelveText.interNormal)),
+        foregroundColor: const WidgetStatePropertyAll(DelveColors.onSurface),
+        iconColor: const WidgetStatePropertyAll(DelveColors.onSurfaceSoft),
+        iconSize: const WidgetStatePropertyAll(16),
+        backgroundColor: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.hovered) ||
+                    states.contains(WidgetState.focused) ||
+                    states.contains(WidgetState.pressed)
+                ? DelveColors.controlRaised
+                : const Color(0x00000000)),
+        overlayColor: const WidgetStatePropertyAll(Color(0x00000000)),
+        shape: const WidgetStatePropertyAll(RoundedRectangleBorder(
+            borderRadius: BorderRadius.all(Radius.circular(DelveRadii.small)))),
+        visualDensity: VisualDensity.standard,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      );
+
+  Widget _item({
+    required Key key,
+    required String label,
+    required VoidCallback onPressed,
+    DelveIcons? icon,
+    FocusNode? focusNode,
+  }) =>
+      MenuItemButton(
+        key: key,
+        focusNode: focusNode,
+        style: _itemStyle(),
+        leadingIcon: SizedBox(
+          width: 16,
+          height: 16,
+          child: icon == null ? null : DelveIcon(icon, size: 16),
+        ),
+        onPressed: onPressed,
+        child: Text(label),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final actions = widget.actions;
+    return MenuAnchor(
+      controller: _controller,
+      onOpen: _focusFirst,
+      alignmentOffset: const Offset(0, 6),
+      style: const MenuStyle(
+        backgroundColor: WidgetStatePropertyAll(DelveColors.surfaceContainer),
+        surfaceTintColor: WidgetStatePropertyAll(Color(0x00000000)),
+        shadowColor: WidgetStatePropertyAll(Color(0x66000000)),
+        elevation: WidgetStatePropertyAll(8),
+        padding: WidgetStatePropertyAll(EdgeInsets.all(4)),
+        shape: WidgetStatePropertyAll(RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(DelveRadii.control)),
+          side: BorderSide(color: DelveColors.outlineStrong),
+        )),
+      ),
+      menuChildren: [
+        _item(
+          key: ExportMenu.copyKey,
+          label: 'Copy share code',
+          icon: DelveIcons.copy,
+          focusNode: _firstItem,
+          onPressed: actions.onCopyShareCode,
+        ),
+        _item(
+          key: ExportMenu.saveKey,
+          label: 'Save map PNG',
+          icon: DelveIcons.export,
+          onPressed: actions.onSaveMapPng,
+        ),
+        Container(
+          height: 1,
+          margin: const EdgeInsets.symmetric(vertical: 4),
+          color: DelveColors.outline,
+        ),
+        _item(
+          key: ExportMenu.pasteKey,
+          label: 'Paste share code',
+          onPressed: actions.onPasteShareCode,
+        ),
+      ],
+      builder: (context, controller, _) => Semantics(
+        expanded: controller.isOpen,
+        child: DelveRaisedButton(
+          label: 'Export',
+          icon: const DelveIcon(DelveIcons.export),
+          onPressed: _toggle,
+        ),
       ),
     );
   }

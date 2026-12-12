@@ -11,13 +11,16 @@ class DungeonSession extends ChangeNotifier {
   /// Creates a session and generates the first dungeon from [params].
   ///
   /// [started] marks the dungeon as one the user has already seen (tests,
-  /// a restored session); the phone flow then opens on the map.
+  /// a restored session); the phone flow then opens on the map. [palette]
+  /// is the starting map style (the saved one, at startup).
   DungeonSession(
       {HouseRules? rules,
       DungeonParams params = const DungeonParams(),
-      bool started = false})
+      bool started = false,
+      MapPalette palette = MapPalette.classicBlue})
       : rules = rules ?? HouseRules.defaults(),
-        _started = started {
+        _started = started,
+        _palette = palette {
     generator = DungeonGenerator(rules: this.rules);
     dungeon = generator.generate(params);
     _history.add(params);
@@ -45,7 +48,7 @@ class DungeonSession extends ChangeNotifier {
   int? _selectedRoom;
   InspectorTab _inspectorTab = InspectorTab.loot;
   int _zoomIndex = 1;
-  MapPalette _palette = MapPalette.classicBlue;
+  MapPalette _palette;
   bool _started;
   bool _phoneCoordinates = false;
   DelveTool _tool = DelveTool.select;
@@ -187,6 +190,11 @@ class DungeonSession extends ChangeNotifier {
   /// current size's band and regenerates the same seed. Selection survives
   /// if the room still exists. Records no history.
   void setRules(HouseRules r) {
+    _switchRules(r);
+    notifyListeners();
+  }
+
+  void _switchRules(HouseRules r) {
     rules = r;
     generator = DungeonGenerator(rules: r);
     final next = params.withSize(params.size, r);
@@ -199,6 +207,23 @@ class DungeonSession extends ChangeNotifier {
         (n, _) => !dungeon.layout.rooms.any((room) => room.number == n));
     _purposeOverrides.removeWhere(
         (n, _) => !dungeon.layout.rooms.any((room) => room.number == n));
+  }
+
+  /// Loads a shared dungeon (a pasted share code or seed): switches to
+  /// [rules] first when given (as [setRules], which records no history),
+  /// then builds [next] exactly as the generator would from scratch and
+  /// records it as one history step, so a single [undo] returns to the
+  /// previous parameters. Map changes clear selection, notes and purposes
+  /// as in [apply]. Notifies once.
+  void loadShared(DungeonParams next, {HouseRules? rules}) {
+    if (rules != null) _switchRules(rules);
+    if (next != params) {
+      final mapChanged = _mapChanged(params, next);
+      dungeon = generator.generate(next);
+      if (mapChanged) _clearMapState();
+      _record(next);
+    }
+    _started = true;
     notifyListeners();
   }
 
