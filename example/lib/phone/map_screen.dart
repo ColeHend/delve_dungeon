@@ -25,11 +25,16 @@ import 'room_sheet.dart';
 /// System back closes the room sheet first, then pops the screen.
 class PhoneMapScreen extends StatelessWidget {
   /// The screen; [onBack] returns to the New dungeon form ("Back to
-  /// settings").
-  const PhoneMapScreen({super.key, required this.onBack});
+  /// settings"). [onAllDungeons], when given, adds the More menu's "All
+  /// dungeons" row (Phone-Ways-Back.dc.html), which leaves the landing's
+  /// dungeon route.
+  const PhoneMapScreen({super.key, required this.onBack, this.onAllDungeons});
 
   /// Back to the New dungeon form.
   final VoidCallback onBack;
+
+  /// Back to the landing screen's list, or null for no such row.
+  final VoidCallback? onAllDungeons;
 
   /// Header height in Phone-Map.dc.html, plus its 1 px bottom border. A
   /// minimum: a long dungeon name or a large text size wraps the title and
@@ -62,7 +67,10 @@ class PhoneMapScreen extends StatelessWidget {
           bottom: false,
           child: Column(
             children: [
-              _Header(session: session, onBack: onBack),
+              _Header(
+                  session: session,
+                  onBack: onBack,
+                  onAllDungeons: onAllDungeons),
               Expanded(
                 child: landscape
                     ? _LandscapeBody(session: session)
@@ -83,10 +91,12 @@ class PhoneMapScreen extends StatelessWidget {
 /// title is 18 px, and Regenerate and More are gone, so one tap cannot
 /// wipe the notes being typed.
 class _Header extends StatelessWidget {
-  const _Header({required this.session, required this.onBack});
+  const _Header(
+      {required this.session, required this.onBack, this.onAllDungeons});
 
   final DungeonSession session;
   final VoidCallback onBack;
+  final VoidCallback? onAllDungeons;
 
   @override
   Widget build(BuildContext context) {
@@ -153,7 +163,8 @@ class _Header extends StatelessWidget {
               icon: const DelveIcon(DelveIcons.more),
               tooltip: 'More actions',
               size: DelveIconButtonSize.phone,
-              onPressed: () => showMoreMenu(context),
+              onPressed: () =>
+                  showMoreMenu(context, onAllDungeons: onAllDungeons),
             ),
           ] else
             const SizedBox(width: 12),

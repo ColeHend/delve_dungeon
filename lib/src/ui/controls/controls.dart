@@ -1,11 +1,12 @@
 /// The design's controls: segmented tracks, size picker, steppers, pills,
-/// switches, buttons, icon buttons, tool palette, sheets and icons.
+/// switches, buttons, icon buttons, tool palette, sheets, dialogs and icons.
 library;
 
 export '../delve_icons.dart';
 export 'announce.dart';
 export 'buttons.dart';
 export 'callout.dart';
+export 'dialog.dart';
 export 'focus_ring.dart';
 export 'icon_button.dart';
 export 'kit_style.dart' show DelveDensityKind;

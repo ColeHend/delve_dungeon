@@ -117,6 +117,12 @@ class DungeonLibrary extends ChangeNotifier {
   _Snapshot? _written;
   Timer? _timer;
 
+  /// The time on the library's clock (the `now` it was made with): what
+  /// [SavedDungeon.created] and [SavedDungeon.updated] are stamped with,
+  /// and what the landing measures "Edited 2 h ago" from, so tests that
+  /// fix the clock get fixed text.
+  DateTime get now => _now();
+
   /// The saved dungeons, newest [SavedDungeon.updated] first.
   List<SavedDungeon> get entries => UnmodifiableListView(_entries);
 

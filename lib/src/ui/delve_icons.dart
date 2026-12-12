@@ -42,10 +42,19 @@ enum DelveIcons {
   /// The X of close buttons (sheets, New dungeon, Rules remove).
   close,
 
-  /// Three dots: "More actions".
+  /// Three dots: "More actions", and a saved dungeon's "Actions for ..."
+  /// button on the landing screen.
   more,
   plus,
   minus,
+
+  /// A pencil: Rename in a saved dungeon's actions (Landing-Actions.dc.html,
+  /// Phone-Landing-Actions.dc.html).
+  pencil,
+
+  /// A bin: Delete in a saved dungeon's actions (Landing-Actions.dc.html,
+  /// Phone-Landing-Actions.dc.html).
+  trash,
 
   /// The 28 px brass arch mark beside the "Delve" wordmark. Its colors are
   /// fixed; [DelveIcon.color] does not change them.
@@ -265,6 +274,16 @@ final Map<DelveIcons, _Spec> _specs = {
   // Phone-Generate.dc.html:41, Main.dc.html:64/127.
   DelveIcons.minus:
       const _Spec([_Stroke('M5 10h10', 2, join: StrokeJoin.miter)]),
+  // Landing-Actions.dc.html, Phone-Landing-Actions.dc.html (Rename).
+  DelveIcons.pencil: const _Spec(
+      [_Stroke('M4 16l.9-3.6L13 4.3 15.7 7l-8.1 8.1zM11.3 6l2.7 2.7', 1.6)]),
+  // Landing-Actions.dc.html, Phone-Landing-Actions.dc.html (Delete).
+  DelveIcons.trash: const _Spec([
+    _Stroke(
+        'M3.5 5.5h13M8 5.5V3.8h4v1.7M5.3 5.5l.8 10.7h7.8l.8-10.7'
+        'M8.4 8.6v4.8M11.6 8.6v4.8',
+        1.6)
+  ]),
   // Main.dc.html:26, Rules.dc.html header.
   DelveIcons.logo: const _Spec(viewBox: 28, [
     _Rect(1, 1, 26, 26, 7, fill: DelveColors.primary),

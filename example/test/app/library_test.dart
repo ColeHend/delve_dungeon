@@ -291,8 +291,7 @@ void main() {
     expect(record(e.id), e.encode());
   });
 
-  test('clearing the notes that made an unstarted entry still saves',
-      () async {
+  test('clearing the notes that made an unstarted entry still saves', () async {
     library.prepareSession(session,
         params: const DungeonParams(seed: 5), rules: HouseRules.defaults());
     library.adoptSession(session);
@@ -508,6 +507,12 @@ void main() {
     expect(identical(library.preview(e.copyWith(title: 'T')), d), isTrue);
     expect(d.params, e.params);
     expect(d.name, DungeonGenerator(rules: _custom).generate(e.params).name);
+  });
+
+  test('now reads the injected clock', () {
+    expect(library.now, time.now);
+    time.ms(90 * 60 * 1000);
+    expect(library.now, DateTime(2026, 12, 12, 11, 30));
   });
 
   test('load never throws', () async {

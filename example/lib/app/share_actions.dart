@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import 'exporter.dart';
+import 'library.dart';
 import 'session.dart';
 
 // The Export / share-code actions shared by the desktop Export menu and the
@@ -111,6 +112,79 @@ Future<PasteOutcome> pasteShareCode(
   }
   _snack(messenger, kDungeonLoaded);
   return PasteOutcome.loaded;
+}
+
+/// Reads the clipboard and opens what it holds as a new saved dungeon
+/// ([DungeonLibrary.openShared]), never touching the dungeon that was
+/// open. For the landing's "Open share code", and for the in-dungeon paste
+/// once it saves entries.
+///
+/// [rules] are the saved house rules (`DelvePrefs.rules`), which a pasted
+/// code is compared with; [settings] are the settings a bare seed is
+/// paired with (default: the session's) and [palette] the new entry's map
+/// style (default: the session's).
+///
+/// * a share code with [rules]: exactly that dungeon;
+/// * a share code with other rules: asks first ([showRulesDialog]). "Use
+///   its rules" opens the exact same dungeon with its rules; "Keep mine"
+///   builds its settings with [rules] (rooms clamped to their band);
+///   dismissing the dialog opens nothing;
+/// * a bare seed: [settings] with that seed (loot nonce 0) and [rules],
+///   rooms clamped;
+/// * anything else: [kNotAShareCode], nothing opens.
+///
+/// Shows [kDungeonLoaded] when a dungeon was opened. [pasteShareCode] is
+/// the version without a library, which loads into the open dungeon.
+Future<PasteOutcome> openSharedFromClipboard(
+  BuildContext context, {
+  required DungeonSession session,
+  required DungeonLibrary library,
+  required HouseRules rules,
+  DungeonParams? settings,
+  MapPalette? palette,
+}) async {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final parsed = ShareCode.parse(await _readClipboard());
+  switch (parsed) {
+    case null:
+      _snack(messenger, kNotAShareCode);
+      return PasteOutcome.invalid;
+    case BareSeed(:final seed):
+      final base =
+          (settings ?? session.params).copyWith(seed: seed, lootNonce: 0);
+      library.openShared(session,
+          params: base.withSize(base.size, rules),
+          rules: rules,
+          palette: palette);
+    case ShareCodeContent(params: final params, rules: final theirs):
+      var useTheirs = true;
+      if (!sameHouseRules(theirs, rules)) {
+        if (!context.mounted) return PasteOutcome.cancelled;
+        final choice = await showRulesDialog(context);
+        if (choice == null) return PasteOutcome.cancelled;
+        useTheirs = choice;
+      }
+      library.openShared(
+        session,
+        params: useTheirs ? params : params.withSize(params.size, rules),
+        rules: useTheirs ? theirs : rules,
+        palette: palette,
+      );
+  }
+  _snack(messenger, kDungeonLoaded);
+  return PasteOutcome.loaded;
+}
+
+/// The clipboard's text, or '' when it is empty or cannot be read.
+Future<String> _readClipboard() async {
+  try {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    return data?.text ?? '';
+  } catch (e) {
+    // No clipboard access (or a malformed reply): treat it as empty.
+    debugPrint('Clipboard read failed: $e');
+    return '';
+  }
 }
 
 /// Asks whether to use a pasted code's house rules: true for "Use its

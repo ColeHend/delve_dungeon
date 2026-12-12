@@ -31,7 +31,9 @@ enum DelveIconButtonSize {
 ///
 /// Default icon color #C9D0DC; [brass] makes it #E2A84B (Regenerate);
 /// [selected] gives a #232C3D fill with a brass icon (current map tool).
-/// Its accessible name is [tooltip] unless [semanticLabel] is given.
+/// [expanded] true (a menu button whose menu is open, the landing card's
+/// kebab in Landing-Actions.dc.html) gives a #1B2332 fill with a #E8ECF3
+/// icon. Its accessible name is [tooltip] unless [semanticLabel] is given.
 class DelveIconButton extends StatelessWidget {
   /// An icon button showing [icon] (usually a [DelveIcon]; it is sized and
   /// colored for you).
@@ -39,7 +41,8 @@ class DelveIconButton extends StatelessWidget {
   /// [color] overrides the resting icon color (the tool palette and
   /// Undo / Redo use #A3ADBF, Rules remove buttons #8792A8). [selectable]
   /// reports a selected / not selected state to accessibility even when
-  /// [selected] is false (toolbar tools, `aria-pressed`).
+  /// [selected] is false (toolbar tools, `aria-pressed`). [expanded], when
+  /// non-null, reports a menu button's open state (`aria-expanded`).
   const DelveIconButton({
     super.key,
     required this.icon,
@@ -52,6 +55,7 @@ class DelveIconButton extends StatelessWidget {
     this.semanticLabel,
     this.semanticHint,
     this.selectable = false,
+    this.expanded,
   });
 
   final Widget icon;
@@ -67,6 +71,9 @@ class DelveIconButton extends StatelessWidget {
   /// tooltip is not read, so the reason goes here too).
   final String? semanticHint;
   final bool selectable;
+
+  /// Whether the menu this button opens is open; null for a plain button.
+  final bool? expanded;
 
   /// Resolves [DelveIconButtonSize.auto] against the ambient density.
   static DelveIconButtonSize resolve(
@@ -89,9 +96,12 @@ class DelveIconButton extends StatelessWidget {
         ),
       _ => (const Size.square(44), DelveRadii.controlLarge, 20),
     };
+    final open = expanded ?? false;
     final fg = selected || brass
         ? DelveColors.primary
-        : (color ?? DelveColors.onSurfaceSoft);
+        : open
+            ? DelveColors.onSurface
+            : (color ?? DelveColors.onSurfaceSoft);
     return delveDisabledFade(
       enabled: onPressed != null,
       child: DelveTapTarget(
@@ -100,6 +110,7 @@ class DelveIconButton extends StatelessWidget {
         semanticLabel: semanticLabel ?? tooltip,
         semanticHint: semanticHint,
         selected: selectable || selected ? selected : null,
+        expanded: expanded,
         focusRadius: radius,
         builder: (context, state) => AnimatedContainer(
           duration: const Duration(milliseconds: 120),
@@ -107,7 +118,11 @@ class DelveIconButton extends StatelessWidget {
           height: box.height,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: selected ? DelveColors.outline : const Color(0x00000000),
+            color: selected
+                ? DelveColors.outline
+                : open
+                    ? DelveColors.controlRaised
+                    : const Color(0x00000000),
             borderRadius: BorderRadius.circular(radius),
           ),
           child: IconTheme(

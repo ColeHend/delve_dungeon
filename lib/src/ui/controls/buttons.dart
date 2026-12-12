@@ -34,8 +34,9 @@ Widget _labelWithIcon({
 /// 84, Main.dc.html line 111) and Save rules (Rules.dc.html).
 ///
 /// Phone 52 px r14 16/700; desktop 48 px r12 15/700; [compact] 40 px r10
-/// 13/700 with padding 0 16 (Save rules). Icon 20 px, gap 10. Hover and
-/// press lighten to #F2C67D. The non-compact button fills the parent's
+/// 13/700 with padding 0 16 (Save rules, the landing's "New dungeon" in
+/// Landing.dc.html). Icon 20 px with gap 10; 16 px with gap 8 when
+/// [compact]. Hover and press lighten to #F2C67D. The non-compact button fills the parent's
 /// width when that width is bounded. Disabled at opacity .45.
 ///
 /// The heights are minimums: at large text sizes the button grows, and
@@ -90,8 +91,8 @@ class DelvePrimaryButton extends StatelessWidget {
               child: _labelWithIcon(
                 label: label,
                 icon: icon,
-                gap: 10,
-                iconSize: 20,
+                gap: compact ? 8 : 10,
+                iconSize: compact ? 16 : 20,
                 maxLines: compact ? 1 : 2,
                 color: DelveColors.onPrimary,
                 style: kitInter(fs,
@@ -114,31 +115,43 @@ class DelvePrimaryButton extends StatelessWidget {
 /// (Main.dc.html line 204).
 ///
 /// 40 px r10, padding 0 12, #2E3950 border, #C9D0DC 13/600, 15 px icon with
-/// gap 6. [small]: 30 px r8, padding 0 10, 12/600, 14 px icon.
+/// gap 6. [small]: 30 px r8, padding 0 10, 12/600, 14 px icon. [large]: the
+/// phone landing's "Open share code" (Phone-Landing.dc.html), 48 px r12,
+/// padding 0 16, 14/600, sized to sit under the 52 px brass button; give
+/// it a full-width parent to stretch it as there.
+///
+/// The heights are minimums: at large text sizes the button grows.
 class DelveOutlinedButton extends StatelessWidget {
   /// An outlined button labelled [label] with an optional leading [icon].
   /// [semanticLabel] replaces the label for screen readers; [autofocus]
-  /// focuses it when its route opens.
+  /// focuses it when its route opens. [small] and [large] pick the size
+  /// (not both).
   const DelveOutlinedButton({
     super.key,
     required this.label,
     this.icon,
     this.onPressed,
     this.small = false,
+    this.large = false,
     this.semanticLabel,
     this.autofocus = false,
-  });
+  }) : assert(!(small && large), 'pick one size');
 
   final String label;
   final Widget? icon;
   final VoidCallback? onPressed;
   final bool small;
+  final bool large;
   final String? semanticLabel;
   final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
-    final r = small ? DelveRadii.small : DelveRadii.control;
+    final r = small
+        ? DelveRadii.small
+        : large
+            ? DelveRadii.controlLarge
+            : DelveRadii.control;
     return delveDisabledFade(
       enabled: onPressed != null,
       child: DelveTapTarget(
@@ -147,9 +160,19 @@ class DelveOutlinedButton extends StatelessWidget {
         autofocus: autofocus,
         focusRadius: r,
         builder: (context, state) => Container(
-          constraints: BoxConstraints(minHeight: small ? 30 : 40),
-          padding:
-              EdgeInsets.symmetric(horizontal: small ? 10 : 12, vertical: 2),
+          constraints: BoxConstraints(
+              minHeight: small
+                  ? 30
+                  : large
+                      ? 48
+                      : 40),
+          padding: EdgeInsets.symmetric(
+              horizontal: small
+                  ? 10
+                  : large
+                      ? 16
+                      : 12,
+              vertical: 2),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(r),
             border: Border.all(color: DelveColors.outlineStrong),
@@ -163,13 +186,69 @@ class DelveOutlinedButton extends StatelessWidget {
                 gap: 6,
                 iconSize: small ? 14 : 15,
                 color: DelveColors.onSurfaceSoft,
-                style: kitInter(small ? 12 : 13,
-                    weight: FontWeight.w600, color: DelveColors.onSurfaceSoft),
+                style: kitInter(
+                    small
+                        ? 12
+                        : large
+                            ? 14
+                            : 13,
+                    weight: FontWeight.w600,
+                    color: DelveColors.onSurfaceSoft),
               )),
         ),
       ),
     );
   }
+}
+
+/// The solid red button that confirms something that cannot be undone:
+/// Delete in the landing's delete dialog (Landing-Delete.dc.html,
+/// Phone-Landing-Delete.dc.html).
+///
+/// 40 px r10, padding 0 16, #F06A55 fill with #1B1408 13/700 text (about
+/// 5.9:1). The design draws no hover colour, so hover shows the kit's 6 %
+/// brass wash like the other controls. The height is a minimum. Disabled at
+/// opacity .45.
+class DelveDangerButton extends StatelessWidget {
+  /// A danger button labelled [label]. [autofocus] focuses it when its
+  /// route opens (the delete dialog focuses Cancel instead).
+  const DelveDangerButton({
+    super.key,
+    required this.label,
+    this.onPressed,
+    this.autofocus = false,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final bool autofocus;
+
+  @override
+  Widget build(BuildContext context) => delveDisabledFade(
+        enabled: onPressed != null,
+        child: DelveTapTarget(
+          onTap: onPressed,
+          autofocus: autofocus,
+          focusRadius: DelveRadii.control,
+          builder: (context, state) => Container(
+            constraints: const BoxConstraints(minHeight: 40),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+            decoration: BoxDecoration(
+              color: DelveColors.danger,
+              borderRadius: BorderRadius.circular(DelveRadii.control),
+            ),
+            child: Center(
+              widthFactor: 1,
+              heightFactor: 1,
+              child: Text(label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: kitInter(13,
+                      weight: FontWeight.w700, color: DelveColors.onPrimary)),
+            ),
+          ),
+        ),
+      );
 }
 
 /// The raised header button: Export (Main.dc.html line 45).

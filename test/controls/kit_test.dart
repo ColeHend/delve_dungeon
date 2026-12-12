@@ -882,6 +882,282 @@ void main() {
       expect(wash(), findsNothing);
     });
   });
+
+  group('landing additions', () {
+    testWidgets('danger, large outlined and compact icon buttons',
+        (tester) async {
+      var deleted = 0;
+      await pumpKit(
+        tester,
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(children: [
+              DelveDangerButton(label: 'Delete', onPressed: () => deleted++),
+              const DelvePrimaryButton(
+                label: 'New dungeon',
+                compact: true,
+                icon: DelveIcon(DelveIcons.plus, key: ValueKey('plus')),
+                onPressed: _noop,
+              ),
+            ]),
+            const DelveOutlinedButton(
+                label: 'Open share code', large: true, onPressed: _noop),
+            const DelveDangerButton(label: 'Disabled delete'),
+          ],
+        ),
+        density: DelveDensity.desktop,
+      );
+      expect(sizeOf(tester, 'Delete').height, 40);
+      final fill = tester.widget<Container>(find
+          .ancestor(of: find.text('Delete'), matching: find.byType(Container))
+          .first);
+      expect((fill.decoration! as BoxDecoration).color, DelveColors.danger);
+      await tester.tap(find.text('Delete'));
+      expect(deleted, 1);
+      expect(tester.getSemantics(find.bySemanticsLabel('Disabled delete')),
+          containsSemantics(isButton: true, isEnabled: false));
+
+      // Compact brass buttons take a 16 px icon.
+      expect(tester.getSize(find.byKey(const ValueKey('plus'))),
+          const Size.square(16));
+      expect(sizeOf(tester, 'New dungeon').height, 40);
+
+      // The large outlined button: 48 tall, stretched by its parent.
+      expect(sizeOf(tester, 'Open share code'), const Size(360, 48));
+    });
+
+    testWidgets('icon button reports and shows an open menu', (tester) async {
+      Widget kebab(bool? expanded) => DelveIconButton(
+            icon: const DelveIcon(DelveIcons.more),
+            tooltip: 'Actions',
+            expanded: expanded,
+            onPressed: _noop,
+          );
+      Color? fillOf() => (tester
+              .widget<AnimatedContainer>(find.byType(AnimatedContainer))
+              .decoration! as BoxDecoration)
+          .color;
+      await pumpKit(tester, kebab(false));
+      expect(tester.getSemantics(find.bySemanticsLabel('Actions')),
+          containsSemantics(hasExpandedState: true, isExpanded: false));
+      expect(fillOf(), const Color(0x00000000));
+      await pumpKit(tester, kebab(true));
+      expect(tester.getSemantics(find.bySemanticsLabel('Actions')),
+          containsSemantics(hasExpandedState: true, isExpanded: true));
+      expect(fillOf(), DelveColors.controlRaised);
+      await pumpKit(tester, kebab(null));
+      expect(tester.getSemantics(find.bySemanticsLabel('Actions')),
+          containsSemantics(hasExpandedState: false));
+    });
+
+    testWidgets('DelveDialog: card, title, body, actions and scrim',
+        (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pumpKit(
+        tester,
+        Builder(
+          builder: (context) => DelveOutlinedButton(
+            label: 'Open',
+            onPressed: () => showDelveDialog<bool>(
+              context: context,
+              builder: (context) => DelveDialog(
+                title: 'Delete it?',
+                body: 'This cannot be undone.',
+                actions: [
+                  DelveOutlinedButton(
+                    label: 'Cancel',
+                    autofocus: true,
+                    onPressed: () => Navigator.pop(context, false),
+                  ),
+                  DelveDangerButton(
+                    label: 'Delete',
+                    onPressed: () => Navigator.pop(context, true),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        width: 390,
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      final barrier =
+          tester.widget<ModalBarrier>(find.byType(ModalBarrier).last);
+      expect(barrier.color, DelveColors.scrim);
+      // 390 - 2 x 24 around the card.
+      final card = find
+          .ancestor(
+              of: find.text('Delete it?'), matching: find.byType(Container))
+          .first;
+      expect(tester.getSize(card).width, 342);
+      final deco = tester.widget<Container>(card).decoration! as BoxDecoration;
+      expect(deco.color, DelveColors.surface);
+      expect(deco.borderRadius, BorderRadius.circular(DelveRadii.cardLarge));
+      expect(
+          tester.getTopLeft(find.text('This cannot be undone.')).dy -
+              tester.getBottomLeft(find.text('Delete it?')).dy,
+          DelveDialog.bodyGap);
+      expect(tester.getSemantics(find.bySemanticsLabel('Delete it?').first),
+          containsSemantics(namesRoute: true, scopesRoute: true));
+      // Actions sit at the right, Cancel first.
+      expect(tester.getTopLeft(find.text('Cancel')).dx,
+          lessThan(tester.getTopLeft(find.text('Delete')).dx));
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      expect(find.byType(DelveDialog), findsNothing);
+    });
+
+    testWidgets('DelveDialog content goes 16 px under the title',
+        (tester) async {
+      await pumpKit(
+        tester,
+        const DelveDialog(
+          title: 'Rename dungeon',
+          content: SizedBox(key: ValueKey('field'), height: 44),
+          actions: [DelveOutlinedButton(label: 'Cancel', onPressed: _noop)],
+        ),
+      );
+      expect(
+          tester.getTopLeft(find.byKey(const ValueKey('field'))).dy -
+              tester.getBottomLeft(find.text('Rename dungeon')).dy,
+          DelveDialog.contentGap);
+      expect(
+          tester.getTopLeft(find.text('Cancel')).dy -
+              tester.getBottomLeft(find.byKey(const ValueKey('field'))).dy,
+          // The 40 px button is centred in its own box, at least 22 below.
+          greaterThanOrEqualTo(DelveDialog.actionsGap));
+    });
+  });
+
+  group('dialog and focus ring fixes', () {
+    Future<void> openDialog(WidgetTester tester, {Widget? content}) async {
+      await pumpKit(
+        tester,
+        Builder(
+          builder: (context) => DelveOutlinedButton(
+            label: 'Open',
+            onPressed: () => showDelveDialog<bool>(
+              context: context,
+              builder: (context) => DelveDialog(
+                title: 'Rename dungeon',
+                content: content,
+                actions: [
+                  DelveOutlinedButton(
+                    label: 'Cancel',
+                    onPressed: () => Navigator.pop(context, false),
+                  ),
+                  DelvePrimaryButton(
+                    label: 'Save',
+                    compact: true,
+                    onPressed: () => Navigator.pop(context, true),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        width: 390,
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('DelveDialog actions end at the card\'s right padding',
+        (tester) async {
+      await openDialog(tester);
+      final card = find
+          .ancestor(
+              of: find.text('Rename dungeon'), matching: find.byType(Container))
+          .first;
+      final save = find
+          .ancestor(
+              of: find.text('Save'), matching: find.byType(DelveTapTarget))
+          .first;
+      // 24 px padding inside the 1 px border.
+      expect(tester.getRect(save).right,
+          moreOrLessEquals(tester.getRect(card).right - 24 - 1, epsilon: 0.5));
+      expect(tester.getRect(find.text('Cancel')).right,
+          lessThan(tester.getRect(save).left));
+    });
+
+    testWidgets('DelveDialog stays above the keyboard', (tester) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await openDialog(tester,
+          content: const SizedBox(key: ValueKey('field'), height: 44));
+      final save = find.text('Save');
+      expect(tester.getRect(save).bottom, greaterThan(360),
+          reason: 'centred, Save sits low enough for a keyboard to hide it');
+      tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(save).bottom, lessThanOrEqualTo(640 - 280));
+      expect(tester.getRect(find.byKey(const ValueKey('field'))).bottom,
+          lessThanOrEqualTo(640 - 280));
+      // A shorter window than the card: it scrolls instead of overflowing.
+      tester.view.viewInsets = const FakeViewPadding(bottom: 500);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.ensureVisible(save);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(save).bottom, lessThanOrEqualTo(640 - 500));
+    });
+
+    testWidgets('DelveFocusRing inset paints inside the box, per corner',
+        (tester) async {
+      await pumpKit(
+        tester,
+        const DelveFocusRing(
+          focused: true,
+          inset: true,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(13)),
+          child: SizedBox(key: ValueKey('box'), width: 200, height: 80),
+        ),
+      );
+      final paint = find
+          .ancestor(
+              of: find.byKey(const ValueKey('box')),
+              matching: find.byType(CustomPaint))
+          .first;
+      expect(
+          paint,
+          paints
+            ..rrect(
+                rrect: RRect.fromRectAndCorners(
+                    const Rect.fromLTWH(3, 3, 194, 74),
+                    topLeft: const Radius.circular(10),
+                    topRight: const Radius.circular(10))));
+    });
+
+    testWidgets('DelveFocusRing default still paints 3 px outside',
+        (tester) async {
+      await pumpKit(
+        tester,
+        const DelveFocusRing(
+          focused: true,
+          radius: 10,
+          child: SizedBox(key: ValueKey('box'), width: 200, height: 80),
+        ),
+      );
+      final paint = find
+          .ancestor(
+              of: find.byKey(const ValueKey('box')),
+              matching: find.byType(CustomPaint))
+          .first;
+      expect(
+          paint,
+          paints
+            ..rrect(
+                rrect: RRect.fromRectAndRadius(
+                    const Rect.fromLTWH(-3, -3, 206, 86),
+                    const Radius.circular(13))));
+    });
+  });
 }
 
 void _noop() {}

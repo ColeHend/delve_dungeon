@@ -20,11 +20,13 @@ String mapImageRowLabel() => PlatformMapExporter.sharesOn(defaultTargetPlatform)
 /// Phone-Map.dc.html): a small sheet with Copy seed, Copy / Paste share
 /// code, Share map image (Save map PNG off Android and iOS), Map style,
 /// Show coordinates and House rules (which opens the House rules page,
-/// [openHouseRules]).
+/// [openHouseRules]), then, with [onAllDungeons] (the landing's dungeon
+/// route), "All dungeons" (Phone-Ways-Back.dc.html).
 ///
-/// The share-code and image rows close the sheet first, then run their
-/// action (app/share_actions.dart) against [context], which stays mounted.
-Future<void> showMoreMenu(BuildContext context) {
+/// The share-code, image and All dungeons rows close the sheet first, then
+/// run their action (app/share_actions.dart) against [context], which
+/// stays mounted.
+Future<void> showMoreMenu(BuildContext context, {VoidCallback? onAllDungeons}) {
   final session = DungeonScope.read(context);
   final messenger = ScaffoldMessenger.maybeOf(context);
   final exporter = MapExporterScope.of(context);
@@ -46,6 +48,7 @@ Future<void> showMoreMenu(BuildContext context) {
       onPasteShareCode: () => pasteShareCode(context, session),
       onSaveMapImage: () => saveMapPng(context, session, exporter),
       onHouseRules: () => openHouseRules(context),
+      onAllDungeons: onAllDungeons,
     ),
   );
 }
@@ -56,7 +59,9 @@ TextStyle _rowLabel() => GoogleFonts.getFont('Inter',
 /// The More actions sheet body: rows at least 52 px tall, Inter 15/500
 /// labels, a 20 px leading icon where the kit has one. Built from the
 /// phone sheet surface (Phone-Loot.dc.html / Phone-Room.dc.html) and the
-/// kit's pills and switch; there is no artboard for the menu itself.
+/// kit's pills and switch; the menu itself is drawn in
+/// Phone-Ways-Back.dc.html, whose last row, "All dungeons" (a leading back
+/// chevron, nothing trailing), shows only with [onAllDungeons].
 class MoreMenu extends StatelessWidget {
   /// The menu for [session]. [messenger] shows "Seed copied" after the
   /// sheet closes. Rows whose callback is null are left out; each given
@@ -69,6 +74,7 @@ class MoreMenu extends StatelessWidget {
     this.onPasteShareCode,
     this.onSaveMapImage,
     this.onHouseRules,
+    this.onAllDungeons,
   });
 
   /// The session the rows act on.
@@ -88,6 +94,12 @@ class MoreMenu extends StatelessWidget {
 
   /// "House rules".
   final VoidCallback? onHouseRules;
+
+  /// "All dungeons": back to the landing screen's list.
+  final VoidCallback? onAllDungeons;
+
+  /// Key of the "All dungeons" row.
+  static const allDungeonsKey = ValueKey('more-all-dungeons');
 
   /// Closes the sheet, then runs [action].
   Future<void> _closeThen(BuildContext context, VoidCallback action) async {
@@ -199,6 +211,13 @@ class MoreMenu extends StatelessWidget {
                   trailing: const DelveIcon(DelveIcons.chevronRight,
                       size: 18, color: DelveColors.muted),
                   onTap: () => _closeThen(context, onHouseRules!),
+                ),
+              if (onAllDungeons != null)
+                _MenuRow(
+                  key: allDungeonsKey,
+                  leading: const DelveIcon(DelveIcons.back, size: 20),
+                  label: 'All dungeons',
+                  onTap: () => _closeThen(context, onAllDungeons!),
                 ),
             ],
           ));

@@ -11,6 +11,10 @@ import '../app/session.dart';
 /// Export).
 const String kComingLaterTooltip = 'Coming in a later build';
 
+/// Tooltip and spoken hint of the selected Dungeons tab when it leads back
+/// to the landing screen (Landing-Details.dc.html).
+const String kBackToAllDungeons = 'Back to all dungeons';
+
 /// The pages of the desktop nav tabs (Rules.dc.html lines 32-36).
 enum DelvePage {
   /// The editor (Main.dc.html).
@@ -45,6 +49,76 @@ class RulesTopBar extends StatelessWidget {
           children: [
             const _Brand(),
             _NavTabs(current: DelvePage.houseRules, onOther: onDungeons),
+          ],
+        ),
+      );
+}
+
+/// The landing screen's desktop header (Landing.dc.html, Landing-Empty):
+/// the [EditorTopBar] shell (#10151F, padding 10 x 20, #232C3D bottom
+/// border, groups wrapping like CSS `flex-wrap` with gap 10 x 18 and a
+/// `flex: 1 1 20px` spacer) holding the brand, the nav tabs with Dungeons
+/// selected (not interactive here), then, pushed to the right, the
+/// outlined "Open share code" and the compact brass "New dungeon" with a
+/// 16 px plus, 8 apart.
+///
+/// The kit's 40 px buttons make this bar 60 tall against the editor's 56.
+class LandingTopBar extends StatelessWidget {
+  /// The bar. [onHouseRules] opens the House rules page; [onOpenShareCode]
+  /// and [onNewDungeon] are the two buttons.
+  const LandingTopBar({
+    super.key,
+    required this.onHouseRules,
+    required this.onOpenShareCode,
+    required this.onNewDungeon,
+  });
+
+  /// The House rules tab.
+  final VoidCallback onHouseRules;
+
+  /// "Open share code".
+  final VoidCallback onOpenShareCode;
+
+  /// "New dungeon".
+  final VoidCallback onNewDungeon;
+
+  /// Key of the "Open share code" button.
+  static const openShareCodeKey = ValueKey('landing-open-share-code');
+
+  /// Key of the "New dungeon" button.
+  static const newDungeonKey = ValueKey('landing-new-dungeon');
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+        decoration: const BoxDecoration(
+          color: DelveColors.bar,
+          border: Border(bottom: BorderSide(color: DelveColors.outline)),
+        ),
+        child: _HeaderWrap(
+          flexIndex: 2,
+          children: [
+            const _Brand(),
+            _NavTabs(current: DelvePage.dungeons, onOther: onHouseRules),
+            const SizedBox.shrink(),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DelveOutlinedButton(
+                  key: openShareCodeKey,
+                  label: 'Open share code',
+                  onPressed: onOpenShareCode,
+                ),
+                const SizedBox(width: 8),
+                DelvePrimaryButton(
+                  key: newDungeonKey,
+                  label: 'New dungeon',
+                  compact: true,
+                  icon: const DelveIcon(DelveIcons.plus),
+                  onPressed: onNewDungeon,
+                ),
+              ],
+            ),
           ],
         ),
       );
@@ -99,15 +173,25 @@ class ExportMenuActions {
 /// Undo / Redo; the seed chip and Export. On narrow windows the right-hand
 /// groups drop to a second line instead of overflowing.
 ///
+/// With [onDungeons] (the landing's dungeon route), the selected Dungeons
+/// tab is a button back to all dungeons (Landing-Details.dc.html): it takes
+/// focus, shows the tooltip "Back to all dungeons" and the hover wash.
+///
 /// Reads the session from [DungeonScope].
 class EditorTopBar extends StatelessWidget {
   /// Creates the bar. When [onHouseRules] or [onExport] is null, that
   /// control is drawn at opacity .45 with the tooltip
-  /// [kComingLaterTooltip] (the editor passes both).
-  const EditorTopBar({super.key, this.onHouseRules, this.onExport});
+  /// [kComingLaterTooltip] (the editor passes both). When [onDungeons] is
+  /// null the Dungeons tab is a plain, non-interactive label.
+  const EditorTopBar(
+      {super.key, this.onHouseRules, this.onExport, this.onDungeons});
 
   /// Opens the House rules page, or null to show the tab disabled.
   final VoidCallback? onHouseRules;
+
+  /// The selected Dungeons tab: back to the landing screen, or null when
+  /// there is none.
+  final VoidCallback? onDungeons;
 
   /// The Export menu's actions, or null to show the button disabled. The
   /// Export button opens an [ExportMenu] anchored under it.
@@ -126,7 +210,11 @@ class EditorTopBar extends StatelessWidget {
         flexIndex: 2,
         children: [
           const _Brand(),
-          _NavTabs(current: DelvePage.dungeons, onOther: onHouseRules),
+          _NavTabs(
+            current: DelvePage.dungeons,
+            onOther: onHouseRules,
+            onCurrent: onDungeons,
+          ),
           // Main.dc.html line 34: `flex: 1 1 20px`.
           const SizedBox.shrink(),
           ToolPalette(
@@ -341,17 +429,36 @@ Widget _maybeComingLater({required bool enabled, required Widget child}) =>
 /// [current] page sits on #1B2332 in #E8ECF3 (announced as selected); the
 /// other is #A3ADBF and calls [onOther], or is drawn disabled with
 /// [kComingLaterTooltip] when that is null.
+///
+/// The current tab is not interactive unless [onCurrent] is given (the
+/// editor inside the landing's dungeon route, Landing-Details.dc.html):
+/// then it is a selected button that calls it, with the hover wash, the
+/// focus ring and the tooltip [kBackToAllDungeons], also read as its hint.
 class _NavTabs extends StatelessWidget {
-  const _NavTabs({required this.current, required this.onOther});
+  const _NavTabs(
+      {required this.current, required this.onOther, this.onCurrent});
 
   final DelvePage current;
   final VoidCallback? onOther;
+  final VoidCallback? onCurrent;
 
   static String _label(DelvePage page) =>
       page == DelvePage.dungeons ? 'Dungeons' : 'House rules';
 
   Widget _tab(DelvePage page) {
     final label = _label(page);
+    if (page == current && onCurrent != null) {
+      return DelveTapTarget(
+        key: const ValueKey('nav-tab-current'),
+        onTap: onCurrent,
+        selected: true,
+        semanticLabel: label,
+        semanticHint: kBackToAllDungeons,
+        tooltip: kBackToAllDungeons,
+        focusRadius: DelveRadii.toggle,
+        builder: (context, state) => _NavTabBox(label: label, active: true),
+      );
+    }
     if (page == current) {
       return Semantics(
         container: true,

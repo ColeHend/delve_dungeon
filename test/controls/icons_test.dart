@@ -61,6 +61,21 @@ void main() {
     final redo =
         delveIconPathBounds('M13 5l3.5 3.5L13 12M16.5 8.5H8a4 4 0 0 0 0 8h2');
     expect(redo.left, closeTo(4, 0.01));
+    // The landing's pencil: a leading-dot relative lineto (l.9-3.6).
+    final pencil = delveIconPathBounds(
+        'M4 16l.9-3.6L13 4.3 15.7 7l-8.1 8.1zM11.3 6l2.7 2.7');
+    expect(pencil.left, closeTo(4, 0.01));
+    expect(pencil.top, closeTo(4.3, 0.01));
+    expect(pencil.right, closeTo(15.7, 0.01));
+    expect(pencil.bottom, closeTo(16, 0.01));
+    // The landing's bin: lid, handle (V then h then v) and body.
+    final trash = delveIconPathBounds(
+        'M3.5 5.5h13M8 5.5V3.8h4v1.7M5.3 5.5l.8 10.7h7.8l.8-10.7'
+        'M8.4 8.6v4.8M11.6 8.6v4.8');
+    expect(trash.left, closeTo(3.5, 0.01));
+    expect(trash.top, closeTo(3.8, 0.01));
+    expect(trash.right, closeTo(16.5, 0.01));
+    expect(trash.bottom, closeTo(16.2, 0.01));
     // The logo arch a5 5 0 0 1 10 0 rises to y = 8.
     expect(
         delveIconPathBounds('M9 21v-8a5 5 0 0 1 10 0v8').top, closeTo(8, 0.01));

@@ -14,16 +14,34 @@ import 'new_dungeon_screen.dart';
 ///
 /// System back pops inside it ([NavigatorPopHandler]): from the map (after
 /// its own sheets have closed) back to the form; from the form it falls
-/// through to the app, which leaves.
+/// through to the root navigator. Without [onExit] (the flow is the whole
+/// app) that leaves the app; with it (the landing's dungeon route) it pops
+/// the route, back to the list.
+///
+/// With [onExit] (Phone-Ways-Back.dc.html):
+///
+/// * the form always offers Close: back to the map once a dungeon exists
+///   ([DungeonSession.started]), otherwise [onExit] (a New dungeon left
+///   before Generate saves nothing);
+/// * reached from an open dungeon (the map's back arrow), the form is
+///   titled "Dungeon settings": it regenerates the open dungeon in place;
+/// * the map's More menu ends with an "All dungeons" row calling [onExit].
 class PhoneFlow extends StatefulWidget {
-  /// The flow; it reads the session from [DungeonScope].
-  const PhoneFlow({super.key});
+  /// The flow; it reads the session from [DungeonScope]. [onExit] leaves
+  /// the landing's dungeon route; null when the flow is the whole app.
+  const PhoneFlow({super.key, this.onExit});
+
+  /// Back to all dungeons, or null when there is no landing screen.
+  final VoidCallback? onExit;
 
   /// Page key of the New dungeon form.
   static const newDungeonPageKey = ValueKey('new-dungeon');
 
   /// Page key of the map screen.
   static const mapPageKey = ValueKey('map');
+
+  /// The form's title when an open dungeon reaches it with [onExit] set.
+  static const settingsTitle = 'Dungeon settings';
 
   @override
   State<PhoneFlow> createState() => _PhoneFlowState();
@@ -44,6 +62,7 @@ class _PhoneFlowState extends State<PhoneFlow> {
   @override
   Widget build(BuildContext context) {
     final session = DungeonScope.of(context);
+    final exit = widget.onExit;
     return NavigatorPopHandler<Object?>(
       onPopWithResult: (_) => _navigator.currentState?.maybePop(),
       child: Navigator(
@@ -53,8 +72,13 @@ class _PhoneFlowState extends State<PhoneFlow> {
             key: PhoneFlow.newDungeonPageKey,
             child: NewDungeonScreen(
               initial: session.params,
-              canClose: session.started,
-              onClose: () => _setShowMap(true),
+              title: exit != null && session.started
+                  ? PhoneFlow.settingsTitle
+                  : NewDungeonScreen.defaultTitle,
+              canClose: session.started || exit != null,
+              // Close shows the dungeon if there is one, else leaves.
+              onClose: () =>
+                  session.started || exit == null ? _setShowMap(true) : exit(),
               // "Generate with these rules" on the Rules page leaves it
               // with a new dungeon: show it.
               onHouseRules: () =>
@@ -68,7 +92,10 @@ class _PhoneFlowState extends State<PhoneFlow> {
           if (_showMap)
             MaterialPage<void>(
               key: PhoneFlow.mapPageKey,
-              child: PhoneMapScreen(onBack: () => _setShowMap(false)),
+              child: PhoneMapScreen(
+                onBack: () => _setShowMap(false),
+                onAllDungeons: exit,
+              ),
             ),
         ],
         // A pop of the map page (system back, a back gesture) removes it

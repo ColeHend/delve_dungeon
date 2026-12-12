@@ -5,40 +5,63 @@ import '../delve_theme.dart';
 /// The design's keyboard focus mark: `outline: 2px solid #E2A84B;
 /// outline-offset: 2px` on `:focus-visible` (Main.dc.html, Rules.dc.html).
 ///
-/// Paints outside the child's box, so it never changes layout.
+/// Paints outside the child's box, so it never changes layout. With
+/// [inset] it paints the same 2 px ring 2 px inside the box instead, for a
+/// control inside a clipped list (a row of a rounded card), where a ring
+/// outside the row would cross the card's border.
 class DelveFocusRing extends StatelessWidget {
   /// Draws the ring around [child] while [focused]. [radius] is the child's
-  /// own corner radius; the ring follows it, grown by the offset.
+  /// own corner radius; the ring follows it, grown by the offset (shrunk by
+  /// it when [inset]). [borderRadius], when given, replaces [radius] with
+  /// one radius per corner.
   const DelveFocusRing({
     super.key,
     required this.child,
     required this.focused,
     this.radius = 10,
+    this.borderRadius,
+    this.inset = false,
   });
 
   final Widget child;
   final bool focused;
   final double radius;
+  final BorderRadius? borderRadius;
+  final bool inset;
 
   @override
   Widget build(BuildContext context) => CustomPaint(
-        foregroundPainter: focused ? _RingPainter(radius) : null,
+        foregroundPainter: focused
+            ? _RingPainter(borderRadius ?? BorderRadius.circular(radius), inset)
+            : null,
         child: child,
       );
 }
 
 class _RingPainter extends CustomPainter {
-  _RingPainter(this.radius);
-  final double radius;
+  _RingPainter(this.radius, this.inset);
+  final BorderRadius radius;
+  final bool inset;
 
   // 2 px offset plus half the 2 px stroke.
   static const _grow = 3.0;
 
+  static Radius _adjust(Radius r, double by) => Radius.elliptical(
+      (r.x + by).clamp(0.0, double.infinity),
+      (r.y + by).clamp(0.0, double.infinity));
+
   @override
   void paint(Canvas canvas, Size size) {
-    final r = (Offset.zero & size).inflate(_grow);
+    final by = inset ? -_grow : _grow;
+    final rect = (Offset.zero & size).inflate(by);
     canvas.drawRRect(
-      RRect.fromRectAndRadius(r, Radius.circular(radius + _grow)),
+      RRect.fromRectAndCorners(
+        rect,
+        topLeft: _adjust(radius.topLeft, by),
+        topRight: _adjust(radius.topRight, by),
+        bottomLeft: _adjust(radius.bottomLeft, by),
+        bottomRight: _adjust(radius.bottomRight, by),
+      ),
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2
@@ -47,7 +70,8 @@ class _RingPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_RingPainter old) => old.radius != radius;
+  bool shouldRepaint(_RingPainter old) =>
+      old.radius != radius || old.inset != inset;
 }
 
 /// Interaction state handed to a [DelveTapTarget] builder.
@@ -90,6 +114,10 @@ class DelveTapTarget extends StatefulWidget {
   /// ([DelveColors.hoverOverlay]) over the control while a mouse hovers it
   /// on desktop; turn it off for controls whose builder draws its own
   /// hover state from [DelveTapState.hovered].
+  ///
+  /// [focusBorderRadius], when given, replaces [focusRadius] with one radius
+  /// per corner for both the ring and the hover wash; [focusInset] draws the
+  /// ring inside the box ([DelveFocusRing.inset]).
   const DelveTapTarget({
     super.key,
     required this.builder,
@@ -99,6 +127,8 @@ class DelveTapTarget extends StatefulWidget {
     this.semanticValue,
     this.tooltip,
     this.focusRadius = 10,
+    this.focusBorderRadius,
+    this.focusInset = false,
     this.button = true,
     this.toggled,
     this.selected,
@@ -117,6 +147,8 @@ class DelveTapTarget extends StatefulWidget {
   final String? semanticValue;
   final String? tooltip;
   final double focusRadius;
+  final BorderRadius? focusBorderRadius;
+  final bool focusInset;
   final bool button;
   final bool? toggled;
   final bool? selected;
@@ -169,7 +201,8 @@ class _DelveTapTargetState extends State<DelveTapTarget> {
         position: DecorationPosition.foreground,
         decoration: BoxDecoration(
           color: DelveColors.hoverOverlay,
-          borderRadius: BorderRadius.circular(widget.focusRadius),
+          borderRadius: widget.focusBorderRadius ??
+              BorderRadius.circular(widget.focusRadius),
         ),
         child: content,
       );
@@ -177,6 +210,8 @@ class _DelveTapTargetState extends State<DelveTapTarget> {
     content = DelveFocusRing(
       focused: state.focused,
       radius: widget.focusRadius,
+      borderRadius: widget.focusBorderRadius,
+      inset: widget.focusInset,
       child: content,
     );
     content = GestureDetector(

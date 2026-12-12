@@ -1,4 +1,7 @@
 import 'package:delve_dungeon_example/desktop/editor_screen.dart';
+import 'package:delve_dungeon_example/landing/dungeon_actions.dart';
+import 'package:delve_dungeon_example/landing/dungeon_card.dart';
+import 'package:delve_dungeon_example/landing/landing_screen.dart';
 import 'package:delve_dungeon_example/main.dart';
 import 'package:delve_dungeon_example/phone/new_dungeon_screen.dart';
 import 'package:delve_dungeon_example/rules/house_rules_screen.dart';
@@ -7,13 +10,16 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../test/support/fonts.dart';
+import 'landing/landing_support.dart';
 
 // The screens are built from the design kit only: no stock Material
 // controls that the design replaces. Checked on the phone flow (form, grid
 // sheet, map, room sheet, loot sheet, More menu), in the desktop editor
 // at 1280x800 (three columns) and 1024x768 (inspector under the map), on
-// both inspector tabs, and on the House rules page (desktop and phone, its
-// menus and the discard dialog open), with every scroll view scrolled
+// both inspector tabs, on the House rules page (desktop and phone, its
+// menus and the discard dialog open), and on the landing screen (phone
+// and desktop, empty and full, with the actions sheet or menu and the
+// rename and delete dialogs open), with every scroll view scrolled
 // through.
 
 void main() {
@@ -192,6 +198,51 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(kDiscardTitle), findsOneWidget);
       check('in the discard dialog');
+      semantics.dispose();
+    });
+  }
+
+  for (final size in const [Size(390, 844), Size(1280, 800)]) {
+    final name = '${size.width.toInt()}x${size.height.toInt()}';
+    final phone = size.width < 840;
+    testWidgets('no stock widgets on the landing screen at $name',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pumpLanding(tester, size, entries: const []);
+      check('on the empty landing');
+      await tester.pumpWidget(const SizedBox());
+
+      await pumpLanding(tester, size);
+      expect(find.byType(DungeonCard), findsNWidgets(3));
+      await scrollThrough(tester, 'on the landing',
+          of: find.byKey(LandingScreen.scrollKey));
+
+      // The actions sheet (phone) or menu (desktop).
+      final kebab = find.byKey(DungeonCard.actionsKey('a'));
+      await tester.ensureVisible(kebab);
+      await tester.pumpAndSettle();
+      await tester.tap(kebab);
+      await tester.pumpAndSettle();
+      expect(find.byKey(DungeonAction.rename.key), findsOneWidget);
+      check(phone ? 'in the actions sheet' : 'in the actions menu');
+
+      // The rename dialog.
+      await tester.tap(find.byKey(DungeonAction.rename.key));
+      await tester.pumpAndSettle();
+      expect(find.byType(RenameDialog), findsOneWidget);
+      check('in the rename dialog');
+      await tester.tap(find.byKey(RenameDialog.cancelKey));
+      await tester.pumpAndSettle();
+
+      // The delete dialog.
+      await tester.tap(kebab);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(DungeonAction.delete.key));
+      await tester.pumpAndSettle();
+      expect(find.text(kDeleteDialogBody), findsOneWidget);
+      check('in the delete dialog');
+      await tester.tap(find.byKey(const ValueKey('delete-cancel')));
+      await tester.pumpAndSettle();
       semantics.dispose();
     });
   }

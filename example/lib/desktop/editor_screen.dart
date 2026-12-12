@@ -51,10 +51,17 @@ class RedoParamsIntent extends Intent {
 /// map as a PNG (app/share_actions.dart); its House rules tab opens the
 /// House rules page ([openHouseRules]).
 ///
+/// With [onDungeons] (the landing's dungeon route), the top bar's selected
+/// Dungeons tab leads back to all dungeons.
+///
 /// Reads the session from [DungeonScope].
 class EditorScreen extends StatefulWidget {
-  /// Creates the editor.
-  const EditorScreen({super.key});
+  /// Creates the editor. [onDungeons] leaves the landing's dungeon route;
+  /// null when the editor is the whole app.
+  const EditorScreen({super.key, this.onDungeons});
+
+  /// Back to the landing screen's list, or null when there is none.
+  final VoidCallback? onDungeons;
 
   /// Body width from which the inspector gets its own column
   /// (300 + 640 + 340, the artboard's flex bases).
@@ -137,6 +144,7 @@ class _EditorScreenState extends State<EditorScreen> {
                   _ordered(
                     1,
                     EditorTopBar(
+                      onDungeons: widget.onDungeons,
                       onHouseRules: () => openHouseRules(context),
                       onExport: ExportMenuActions(
                         onCopyShareCode: () => copyShareCode(context, session),

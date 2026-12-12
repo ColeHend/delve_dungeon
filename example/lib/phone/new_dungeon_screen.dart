@@ -15,7 +15,9 @@ class NewDungeonScreen extends StatefulWidget {
   /// A form starting from [initial]. [canClose] shows the Close button,
   /// which calls [onClose]; Generate dungeon calls [onGenerate] with the
   /// draft. [onHouseRules], when given, adds the header's brass "House
-  /// rules" link.
+  /// rules" link. [title] is the header's title ([defaultTitle] unless
+  /// given; the landing's dungeon route says "Dungeon settings" for an open
+  /// dungeon, Phone-Ways-Back.dc.html).
   const NewDungeonScreen({
     super.key,
     required this.initial,
@@ -23,7 +25,14 @@ class NewDungeonScreen extends StatefulWidget {
     required this.onClose,
     required this.onGenerate,
     this.onHouseRules,
+    this.title = defaultTitle,
   });
+
+  /// The header's title unless another is given.
+  static const defaultTitle = 'New dungeon';
+
+  /// The header's title (Inter 17/600, up to two lines).
+  final String title;
 
   /// Settings the draft starts from: the live dungeon's.
   final DungeonParams initial;
@@ -109,6 +118,7 @@ class _NewDungeonScreenState extends State<NewDungeonScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _Header(
+              title: widget.title,
               canClose: widget.canClose,
               onClose: _close,
               onHouseRules: widget.onHouseRules,
@@ -144,11 +154,13 @@ class _NewDungeonScreenState extends State<NewDungeonScreen> {
 /// to the 56 px (57 in all), as in the map header (60 + 1).
 class _Header extends StatelessWidget {
   const _Header({
+    required this.title,
     required this.canClose,
     required this.onClose,
     required this.onHouseRules,
   });
 
+  final String title;
   final bool canClose;
   final VoidCallback onClose;
   final VoidCallback? onHouseRules;
@@ -181,7 +193,7 @@ class _Header extends StatelessWidget {
                 child: Semantics(
                   header: true,
                   child: Text(
-                    'New dungeon',
+                    title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.titleLarge,
