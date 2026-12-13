@@ -241,7 +241,6 @@ class _FloorRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final layout = session.dungeon.floors[index];
-    final cell = 50 / math.max(layout.width, layout.height);
     return DelveTapTarget(
       onTap: onTap,
       selected: current,
@@ -266,16 +265,23 @@ class _FloorRow extends StatelessWidget {
                 height: 50,
                 color: DelveColors.mapWell,
                 alignment: Alignment.topLeft,
+                // As Phone-Floor-Sheet.dc.html: the map drawn at a 6 px cell,
+                // then scaled down to the 50 px tile, so the room numbers
+                // shrink with it instead of piling up at their minimum size.
                 child: ExcludeFocus(
                   child: IgnorePointer(
                     child: ExcludeSemantics(
-                      child: DungeonMap(
-                        layout: layout,
-                        cellSize: cell,
-                        palette: session.palette,
-                        view: MapView.players,
-                        floorIndex: index,
-                        floorCount: session.dungeon.floors.length,
+                      child: FittedBox(
+                        fit: BoxFit.contain,
+                        alignment: Alignment.topLeft,
+                        child: DungeonMap(
+                          layout: layout,
+                          cellSize: 6,
+                          palette: session.palette,
+                          view: MapView.players,
+                          floorIndex: index,
+                          floorCount: session.dungeon.floors.length,
+                        ),
                       ),
                     ),
                   ),
