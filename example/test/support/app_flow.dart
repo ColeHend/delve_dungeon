@@ -861,24 +861,40 @@ Future<void> _fingerDrag(WidgetTester tester, Offset from, Offset to) async {
   await tester.pumpAndSettle();
 }
 
-/// Presses [key] with Control (Shift too with [shift]), then settles.
-Future<void> _ctrlKey(WidgetTester tester, LogicalKeyboardKey key,
-    {bool shift = false}) async {
-  await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-  if (shift) await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
-  await tester.sendKeyEvent(key);
-  if (shift) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
-  await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-  await tester.pumpAndSettle();
-}
-
 /// The point at ([x], [y]) in cells (0.5 is a cell's centre) on the desktop
-/// map, in global coordinates.
+/// map, in global coordinates. Fails unless a press there reaches the map
+/// editor: the well clips a map bigger than itself (at 1280x720 the right
+/// columns of a 25-wide grid are scrolled out of view), and a press on a
+/// hidden square would land on whatever is beside the well. Use
+/// [_revealDeskCells] first.
 Offset _deskPoint(WidgetTester tester, double x, double y) {
   final f = find.byKey(MapPane.mapKey);
   final cell = tester.widget<DungeonMap>(f).cellSize;
-  return tester.getTopLeft(f) +
+  final p = tester.getTopLeft(f) +
       Offset(DungeonMap.gutterLeft + x * cell, DungeonMap.gutterTop + y * cell);
+  final hit = HitTestResult();
+  tester.binding.hitTestInView(hit, p, tester.view.viewId);
+  final editor = tester.renderObject(find.byKey(MapPane.editorKey));
+  expect(hit.path.any((e) => e.target == editor), isTrue,
+      reason: 'square ($x, $y) of the map is not visible at $p');
+  return p;
+}
+
+/// Scrolls the desktop map's well (and anything around it) so that the
+/// squares of [r], plus a square of margin where the grid has one, are on
+/// screen, then settles.
+Future<void> _revealDeskCells(WidgetTester tester, GridRect r) async {
+  final f = find.byKey(MapPane.mapKey);
+  final cell = tester.widget<DungeonMap>(f).cellSize;
+  tester.renderObject(f).showOnScreen(
+        rect: Rect.fromLTWH(
+          DungeonMap.gutterLeft + (r.x - 1) * cell,
+          DungeonMap.gutterTop + (r.y - 1) * cell,
+          (r.width + 2) * cell,
+          (r.height + 2) * cell,
+        ),
+      );
+  await tester.pumpAndSettle();
 }
 
 /// The centre of cell ([x], [y]) of the phone map, in global coordinates
@@ -918,10 +934,10 @@ Offset _phoneCell(WidgetTester tester, int x, int y) {
 
 /// Desktop editing: Floors 2 (floor tabs, "2 floors"), Floor 2 and back,
 /// Draw room dragged over a free 3×3 (a new room, selected, one undo
-/// step), Ctrl+Z and Ctrl+Shift+Z, a corridor square by its wall (C) and a
-/// door on that wall (D), Export > Copy share code (a DELVE2 code), and,
-/// when the app has a library, the landing and back: the room and its door
-/// were autosaved.
+/// step), the top bar's Undo and Redo, a corridor square by its wall (C)
+/// and a door on that wall (D), Export > Copy share code (a DELVE2 code),
+/// and, when the app has a library, the landing and back: the room and its
+/// door were autosaved.
 Future<void> exerciseDesktopEditing(WidgetTester tester) async {
   final semantics = tester.ensureSemantics();
   expect(_editor, findsOneWidget);
@@ -946,7 +962,10 @@ Future<void> exerciseDesktopEditing(WidgetTester tester) async {
   await _tapLabel(tester, DelveTool.drawRoom.label);
   expect(session.tool, DelveTool.drawRoom);
   await _show(tester, find.byKey(MapPane.mapKey));
+  // The seed is random, so the free squares can be anywhere, including
+  // columns the well has scrolled out of view: scroll them in.
   final spot = firstFreeRect(session.dungeon.layout, 3, 3)!;
+  await _revealDeskCells(tester, spot);
   final rooms = session.dungeon.totalRooms;
   await _mouseDrag(tester, _deskPoint(tester, spot.x + 0.5, spot.y + 0.5),
       _deskPoint(tester, spot.right - 0.5, spot.bottom - 0.5));
@@ -956,12 +975,16 @@ Future<void> exerciseDesktopEditing(WidgetTester tester) async {
   expect(session.selectedRoom, added.number);
   expect(session.custom, isTrue);
 
-  // Ctrl+Z takes it away in one step; Ctrl+Shift+Z puts it back.
-  await _ctrlKey(tester, LogicalKeyboardKey.keyZ);
+  // Undo takes it away in one step; Redo puts it back. The top bar's
+  // buttons, not Ctrl+Z / Ctrl+Shift+Z: on a real Linux window the
+  // embedder re-syncs modifier state from any real input event, which can
+  // drop a simulated Shift mid-chord (the shortcuts themselves are covered
+  // in desktop_flow_test and keyboard_test).
+  await _tap(tester, find.byTooltip('Undo'));
   expect(session.dungeon.totalRooms, rooms);
   expect(session.dungeon.layout.roomAt(spot.x + 1, spot.y + 1), isNull);
   expect(session.custom, isFalse);
-  await _ctrlKey(tester, LogicalKeyboardKey.keyZ, shift: true);
+  await _tap(tester, find.byTooltip('Redo'));
   expect(session.dungeon.totalRooms, rooms + 1);
   expect(session.dungeon.layout.roomAt(spot.x + 1, spot.y + 1)?.rect, spot);
 
@@ -971,6 +994,7 @@ Future<void> exerciseDesktopEditing(WidgetTester tester) async {
   await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
   await tester.pumpAndSettle();
   expect(session.tool, DelveTool.drawCorridor);
+  await _revealDeskCells(tester, spot);
   await tester.tapAt(_deskPoint(tester, out.x + 0.5, out.y + 0.5));
   await tester.pumpAndSettle();
   expect(

@@ -21,7 +21,7 @@ import 'support/app_flow.dart';
 // these dp. Each flow runs the House rules round trip (open, Gold per CR
 // per room 40, Save, back, Reset to defaults, Save), then ends with the
 // editing flow (exerciseEditing): on desktop Floors 2 and the floor tabs,
-// a drawn room, Ctrl+Z / Ctrl+Shift+Z, a door, the DELVE2 share code;
+// a drawn room, Undo / Redo, a door, the DELVE2 share code;
 // on the phone Floors 2 and the floor sheet, a room drawn from the dock,
 // the Room sheet's Delete room, and Back closing things in order. Any
 // RenderFlex overflow or other framework error fails the test via
