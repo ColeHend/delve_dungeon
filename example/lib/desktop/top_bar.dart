@@ -220,6 +220,11 @@ class EditorTopBar extends StatelessWidget {
           ToolPalette(
             selected: session.tool,
             onSelected: session.setTool,
+            // TODO(floors phase 5/6): show placeStairs once the host is
+            // editable.
+            tools: DelveTool.values
+                .where((t) => t != DelveTool.placeStairs)
+                .toList(),
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [

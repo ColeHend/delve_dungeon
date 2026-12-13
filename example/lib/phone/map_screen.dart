@@ -345,6 +345,8 @@ Widget _tools(DungeonSession session) => ToolPalette(
       dock: true,
       selected: session.tool,
       onSelected: session.setTool,
+      // TODO(floors phase 5/6): show placeStairs once the host is editable.
+      tools: DelveTool.values.where((t) => t != DelveTool.placeStairs).toList(),
     );
 
 Widget _peek(BuildContext context, DungeonSession session) => LootPeek(

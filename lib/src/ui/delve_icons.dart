@@ -28,6 +28,9 @@ enum DelveIcons {
   drawCorridor,
   placeDoor,
   placeTrap,
+
+  /// A flight of steps: Place stairs (Main-Edit-Details.dc.html).
+  placeStairs,
   erase,
 
   /// Chevron left: "Back to settings", "Back to map".
@@ -250,6 +253,9 @@ final Map<DelveIcons, _Spec> _specs = {
       const _Spec([_Stroke('M2 10h3M15 10h3M5 8h10v4H5z', _tool)]),
   DelveIcons.placeTrap:
       const _Spec([_Stroke('M4 4h12v12H4zM7 7.5h6M10 7.5V13', _tool)]),
+  // Main-Edit-Details.dc.html (Place stairs).
+  DelveIcons.placeStairs:
+      const _Spec([_Stroke('M3 16.5h4V13h3.5V9.5H14V6h3', _tool)]),
   DelveIcons.erase:
       const _Spec([_Stroke('M3.5 12.5l7-7 5 5-4.5 4.5H8zM9 16h8', _tool)]),
   // Phone-Map.dc.html:22, Phone-Room.dc.html (Back to map).

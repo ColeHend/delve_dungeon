@@ -9,6 +9,48 @@ import 'share_code.dart' show ShareCode;
 /// Smallest room side, in squares, that an edit accepts.
 const int minRoomSide = 2;
 
+/// Why [roomRectRefusal] refuses a rect that overlaps another room.
+const String roomOverlapRefusal = "Rooms can't overlap";
+
+/// Why [roomRectRefusal] refuses a rect under [minRoomSide] a side.
+const String roomTooSmallRefusal =
+    'Rooms are at least $minRoomSide × $minRoomSide squares';
+
+/// Why [roomRectRefusal] refuses a rect that leaves the grid.
+const String offMapRefusal = "That's off the map";
+
+/// Why [SetOpening] refuses an edge that is not a door edge.
+const String doorEdgeRefusal =
+    'Doors go in a wall between a room and a corridor or two rooms';
+
+/// Why [ToggleTrap] refuses a rock square.
+const String trapCellRefusal = 'Traps go on a room or corridor square';
+
+/// Why [SetStairs] refuses a rock square.
+const String stairsCellRefusal = 'Stairs go on a room or corridor square';
+
+/// Why a room can't be drawn over [r] on [l], or null if it can: under
+/// [minRoomSide] a side (skipped when [checkSize] is false, as for a move,
+/// which keeps the room's size), off the grid, or overlapping another room.
+/// The room numbered [ignoreNumber] (the one being moved or resized) is not
+/// counted as an overlap. [AddRoom], [MoveRoom] and [ResizeRoom] refuse
+/// with exactly these reasons, so an editor can preview them.
+String? roomRectRefusal(DungeonLayout l, GridRect r,
+    {int? ignoreNumber, bool checkSize = true}) {
+  if (checkSize && (r.width < minRoomSide || r.height < minRoomSide)) {
+    return roomTooSmallRefusal;
+  }
+  if (r.x < 0 || r.y < 0 || r.right > l.width || r.bottom > l.height) {
+    return offMapRefusal;
+  }
+  for (final room in l.rooms) {
+    if (room.number != ignoreNumber && room.rect.overlaps(r)) {
+      return roomOverlapRefusal;
+    }
+  }
+  return null;
+}
+
 /// Which stairs on a floor: [up] is [DungeonLayout.stairs] (the way in),
 /// [down] is [DungeonLayout.stairsDown].
 enum StairsDirection { up, down }
@@ -362,10 +404,7 @@ class _Editor {
   DungeonLayout get layout => floors[floor];
   int get count => floors.length;
 
-  static const _overlap = "Rooms can't overlap";
-  static const _tooSmall =
-      'Rooms are at least $minRoomSide × $minRoomSide squares';
-  static const _offMap = "That's off the map";
+  static const _offMap = offMapRefusal;
   static const _sharedStairs = "Stairs up and down can't share a square";
   static const _tooManyRooms =
       'A floor holds at most ${ShareCode.maxRooms} rooms';
@@ -417,23 +456,6 @@ class _Editor {
 
   EditRefused _noRoom(int number) => EditRefused('There is no room $number');
 
-  /// Why [rect] can't hold a room, ignoring the room at [ignore].
-  String? _rectRefusal(GridRect rect, {int? ignore}) {
-    if (rect.width < minRoomSide || rect.height < minRoomSide) {
-      return _tooSmall;
-    }
-    if (rect.x < 0 ||
-        rect.y < 0 ||
-        rect.right > layout.width ||
-        rect.bottom > layout.height) {
-      return _offMap;
-    }
-    for (final r in layout.rooms) {
-      if (r.index != ignore && r.rect.overlaps(rect)) return _overlap;
-    }
-    return null;
-  }
-
   /// Gives [rooms][index] [kind], demoting another holder of a unique kind
   /// on this floor to empty.
   void _setKind(List<Room> rooms, int index, RoomKind kind) {
@@ -465,7 +487,7 @@ class _Editor {
     if (layout.rooms.length >= ShareCode.maxRooms) {
       return const EditRefused(_tooManyRooms);
     }
-    final refusal = _rectRefusal(op.rect);
+    final refusal = roomRectRefusal(layout, op.rect);
     if (refusal != null) return EditRefused(refusal);
     final RoomKind kind;
     if (op.kind != null) {
@@ -500,17 +522,10 @@ class _Editor {
     if (i == null) return _noRoom(op.number);
     final old = layout.rooms[i];
     final rect = GridRect(old.x + op.dx, old.y + op.dy, old.width, old.height);
-    if (rect.x < 0 ||
-        rect.y < 0 ||
-        rect.right > layout.width ||
-        rect.bottom > layout.height) {
-      return const EditRefused(_offMap);
-    }
-    for (final r in layout.rooms) {
-      if (r.index != i && r.rect.overlaps(rect)) {
-        return const EditRefused(_overlap);
-      }
-    }
+    // A move keeps the room's size, so only the grid and overlaps count.
+    final refusal = roomRectRefusal(layout, rect,
+        ignoreNumber: old.number, checkSize: false);
+    if (refusal != null) return EditRefused(refusal);
     final d = _Draft(layout);
     final from = old.rect;
     GridPoint shift(GridPoint p) => GridPoint(p.x + op.dx, p.y + op.dy);
@@ -544,9 +559,9 @@ class _Editor {
   EditResult resizeRoom(ResizeRoom op) {
     final i = _indexOf(op.number);
     if (i == null) return _noRoom(op.number);
-    final refusal = _rectRefusal(op.rect, ignore: i);
-    if (refusal != null) return EditRefused(refusal);
     final old = layout.rooms[i];
+    final refusal = roomRectRefusal(layout, op.rect, ignoreNumber: old.number);
+    if (refusal != null) return EditRefused(refusal);
     final from = old.rect;
     final to = op.rect;
     final d = _Draft(layout);
@@ -655,8 +670,7 @@ class _Editor {
 
   EditResult setOpening(SetOpening op) {
     if (!layout.isDoorEdge(op.edge)) {
-      return const EditRefused(
-          'Doors go in a wall between a room and a corridor or two rooms');
+      return const EditRefused(doorEdgeRefusal);
     }
     final d = _Draft(layout);
     final type = op.type;
@@ -671,7 +685,7 @@ class _Editor {
   EditResult toggleTrap(ToggleTrap op) {
     final c = op.cell;
     if (!layout.isFloor(c.x, c.y)) {
-      return const EditRefused('Traps go on a room or corridor square');
+      return const EditRefused(trapCellRefusal);
     }
     final d = _Draft(layout);
     if (!d.traps.remove(c)) d.traps.add(c);
@@ -685,7 +699,7 @@ class _Editor {
     }
     final c = op.cell;
     if (!layout.isFloor(c.x, c.y)) {
-      return const EditRefused('Stairs go on a room or corridor square');
+      return const EditRefused(stairsCellRefusal);
     }
     if (c == (down ? layout.stairs : layout.stairsDown)) {
       return const EditRefused(_sharedStairs);

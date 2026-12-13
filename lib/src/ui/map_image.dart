@@ -19,6 +19,11 @@ import 'dungeon_map.dart';
 /// [roomLabel] is accepted for symmetry with [DungeonMap]; a PNG carries no
 /// semantics, so it does not change the pixels.
 ///
+/// [floorIndex] picks the stairs glyphs as [DungeonMap] does: "Stairs in"
+/// on floor 0, "Stairs up" deeper, plus "Stairs down" wherever the layout
+/// has them. [floorCount] is accepted for symmetry with [DungeonMap] (it
+/// only changes that widget's semantic label).
+///
 /// The image is exactly `layout.width * cellSize * pixelRatio` by
 /// `layout.height * cellSize * pixelRatio` pixels (rounded), for example
 /// 1200 x 1200 for a 25 x 25 grid at the defaults. The painter's 2 px
@@ -40,6 +45,8 @@ Future<Uint8List> renderDungeonMapPng({
   double cellSize = 24,
   double pixelRatio = 2,
   String Function(Room)? roomLabel,
+  int floorIndex = 0,
+  int floorCount = 1,
 }) async {
   if (!(cellSize > 0)) {
     throw ArgumentError.value(cellSize, 'cellSize', 'must be positive');
@@ -66,6 +73,7 @@ Future<Uint8List> renderDungeonMapPng({
     showBossMarker: showBossMarker,
     bossRoomNumber: bossRoomNumber,
     roomLabel: roomLabel,
+    floorIndex: floorIndex,
   ).paint(canvas, size);
   final picture = recorder.endRecording();
 

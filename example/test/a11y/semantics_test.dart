@@ -132,7 +132,7 @@ void main() {
                 isFocusable: true));
       }
       expectNode('Select', _button(selected: true));
-      for (final tool in DelveTool.values.where((t) => !t.enabled)) {
+      for (final tool in DelveTool.values.where(_shownDisabled)) {
         expectNode(
             tool.label,
             allOf(_button(enabled: false, selected: false),
@@ -226,7 +226,7 @@ void main() {
           'Dungeons', containsSemantics(isSelected: true, isButton: false));
       expectNode('House rules', _button(selected: false));
       expectNode('Select', _button(selected: true));
-      for (final tool in DelveTool.values.where((t) => !t.enabled)) {
+      for (final tool in DelveTool.values.where(_shownDisabled)) {
         expectNode(
             tool.label,
             allOf(_button(enabled: false, selected: false),
@@ -599,3 +599,8 @@ void main() {
     });
   });
 }
+
+/// The tools the app shows disabled. Place stairs is not shown yet.
+// TODO(floors phase 5/6): drop the placeStairs exception once the host is
+// editable.
+bool _shownDisabled(DelveTool t) => !t.enabled && t != DelveTool.placeStairs;

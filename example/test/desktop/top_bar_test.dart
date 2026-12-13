@@ -221,7 +221,7 @@ void main() {
     final session = await _pump(tester);
     expect(tester.getSemantics(_label('Select')),
         containsSemantics(isSelected: true, isEnabled: true));
-    for (final t in DelveTool.values.where((t) => !t.enabled)) {
+    for (final t in DelveTool.values.where(_shownDisabled)) {
       expect(tester.getSemantics(_label(t.label)),
           containsSemantics(isSelected: false, isEnabled: false),
           reason: t.label);
@@ -318,3 +318,8 @@ void main() {
         moreOrLessEquals(840 - 20 - 4, epsilon: 2));
   });
 }
+
+/// The tools the app shows disabled. Place stairs is not shown yet.
+// TODO(floors phase 5/6): drop the placeStairs exception once the host is
+// editable.
+bool _shownDisabled(DelveTool t) => !t.enabled && t != DelveTool.placeStairs;

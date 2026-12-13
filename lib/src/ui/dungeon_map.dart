@@ -38,12 +38,30 @@ class DungeonMap extends StatelessWidget {
     this.roomLabel,
     this.onRoomTap,
     this.semanticLabel,
+    this.tapSelects = true,
+    this.floorIndex = 0,
+    this.floorCount = 1,
   });
 
   final DungeonLayout layout;
 
+  /// Whether a pointer tap on a room calls [onRoomTap]. A map editor turns
+  /// it off and handles pointers itself; each room's keyboard focus stop
+  /// and screen reader node stay, and activating one (Enter, Space or a
+  /// screen reader tap) always calls [onRoomTap].
+  final bool tapSelects;
+
+  /// Which floor [layout] is (0 is the top): floor 0 draws its stairs as
+  /// "Stairs in", deeper floors as "Stairs up".
+  final int floorIndex;
+
+  /// How many floors the dungeon has. With more than one, the default
+  /// semantic label names the floor.
+  final int floorCount;
+
   /// The whole map's accessible name. Defaults to "Dungeon map, 8 rooms on
-  /// a 25 by 25 grid".
+  /// a 25 by 25 grid", or with several floors "Dungeon map, floor 2 of 3, 8
+  /// rooms on a 25 by 25 grid" ([defaultSemanticLabel]).
   final String? semanticLabel;
 
   /// Pixels per 5 ft square.
@@ -99,6 +117,15 @@ class DungeonMap extends StatelessWidget {
   /// Width of the wall-coloured rim painted outside the map rect.
   static const double rimWidth = 2;
 
+  /// The default accessible name of a map of [layout] on floor
+  /// [floorIndex] of [floorCount].
+  static String defaultSemanticLabel(DungeonLayout layout,
+          {int floorIndex = 0, int floorCount = 1}) =>
+      'Dungeon map, '
+      '${floorCount > 1 ? 'floor ${floorIndex + 1} of $floorCount, ' : ''}'
+      '${layout.placedRooms} rooms on a '
+      '${layout.width} by ${layout.height} grid';
+
   @override
   Widget build(BuildContext context) {
     final left = showCoordinates ? gutterLeft : 0.0;
@@ -118,6 +145,7 @@ class DungeonMap extends StatelessWidget {
         bossRoomNumber: bossRoomNumber,
         showCoordinates: showCoordinates,
         offset: Offset(left, top),
+        floorIndex: floorIndex,
         elevated: elevated,
         roomLabel: roomLabel,
         onRoomTap: tap,
@@ -138,6 +166,10 @@ class DungeonMap extends StatelessWidget {
             map,
             for (final room in layout.rooms)
               Positioned(
+                // Keyed by number (the Stack's own children, where keys
+                // match), so focus stays on a room when an edit reorders
+                // or removes rooms.
+                key: ValueKey<int>(room.number),
                 left: left + room.x * s,
                 top: top + room.y * s,
                 width: room.width * s,
@@ -150,6 +182,7 @@ class DungeonMap extends StatelessWidget {
                         '${name == null ? room.kind.label : name(room)}',
                     selected: room.number == selectedRoom,
                     onActivate: tap,
+                    hoverWash: tapSelects,
                   ),
                 ),
               ),
@@ -161,13 +194,13 @@ class DungeonMap extends StatelessWidget {
       container: true,
       explicitChildNodes: true,
       label: semanticLabel ??
-          'Dungeon map, ${layout.placedRooms} rooms on a '
-              '${layout.width} by ${layout.height} grid',
+          defaultSemanticLabel(layout,
+              floorIndex: floorIndex, floorCount: floorCount),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         // Each room node has its own tap; the map itself is not a button.
         excludeFromSemantics: true,
-        onTapUp: tap == null
+        onTapUp: tap == null || !tapSelects
             ? null
             : (details) {
                 final p = details.localPosition;
@@ -194,12 +227,17 @@ class _RoomFocusTarget extends StatefulWidget {
     required this.label,
     required this.selected,
     required this.onActivate,
+    this.hoverWash = true,
   });
 
   final Room room;
   final String label;
   final bool selected;
   final ValueChanged<Room> onActivate;
+
+  /// Whether a mouse hover shows the brass wash (off when a click does not
+  /// select, as in the map editor).
+  final bool hoverWash;
 
   @override
   State<_RoomFocusTarget> createState() => _RoomFocusTargetState();
@@ -253,7 +291,7 @@ class _RoomFocusTargetState extends State<_RoomFocusTarget> {
                   ),
                 ],
               )
-            : _hover
+            : _hover && widget.hoverWash
                 ? const IgnorePointer(
                     child: SizedBox.expand(
                       child: ColoredBox(color: DelveColors.hoverOverlay),
@@ -282,6 +320,7 @@ class DungeonMapPainter extends CustomPainter {
     this.bossRoomNumber,
     this.showCoordinates = false,
     this.offset = Offset.zero,
+    this.floorIndex = 0,
     this.elevated = false,
     this.roomLabel,
     this.onRoomTap,
@@ -302,6 +341,9 @@ class DungeonMapPainter extends CustomPainter {
 
   /// Top-left corner of the map inside the canvas (room for coordinates).
   final Offset offset;
+
+  /// See [DungeonMap.floorIndex]: 0 draws "Stairs in", deeper "Stairs up".
+  final int floorIndex;
 
   /// Paints [DelveShadows.mapDesktop] under the map.
   final bool elevated;
@@ -449,17 +491,31 @@ class DungeonMapPainter extends CustomPainter {
   }
 
   void _paintStairs(Canvas canvas) {
-    final stairs = layout.stairs;
-    if (layout.rooms.isEmpty || stairs == null) return;
+    if (layout.rooms.isEmpty) return;
     final s = cellSize;
     final inset = s >= 18 ? 3.0 : 2.0;
-    final box = Rect.fromLTWH(
-      stairs.x * s + inset,
-      stairs.y * s + inset,
-      s - inset * 2,
-      s - inset * 2,
-    );
-    MapGlyphs.stairs(canvas, box, palette, step: s >= 18 ? 5.0 : 4.0);
+    final step = s >= 18 ? 5.0 : 4.0;
+    final badge = MapGlyphs.stairsBadgeSize(s);
+    Rect box(GridPoint p) => Rect.fromLTWH(
+          p.x * s + inset,
+          p.y * s + inset,
+          s - inset * 2,
+          s - inset * 2,
+        );
+    final stairs = layout.stairs;
+    if (stairs != null) {
+      if (floorIndex == 0) {
+        MapGlyphs.stairs(canvas, box(stairs), palette, step: step);
+      } else {
+        MapGlyphs.stairsUp(canvas, box(stairs), palette,
+            step: step, badge: badge);
+      }
+    }
+    final down = layout.stairsDown;
+    if (down != null) {
+      MapGlyphs.stairsDown(canvas, box(down), palette,
+          step: step, badge: badge);
+    }
   }
 
   void _paintTraps(Canvas canvas) {
@@ -614,5 +670,6 @@ class DungeonMapPainter extends CustomPainter {
       oldDelegate.bossRoomNumber != bossRoomNumber ||
       oldDelegate.showCoordinates != showCoordinates ||
       oldDelegate.offset != offset ||
+      oldDelegate.floorIndex != floorIndex ||
       oldDelegate.elevated != elevated;
 }
