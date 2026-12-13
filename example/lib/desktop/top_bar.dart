@@ -59,8 +59,9 @@ class RulesTopBar extends StatelessWidget {
 /// border, groups wrapping like CSS `flex-wrap` with gap 10 x 18 and a
 /// `flex: 1 1 20px` spacer) holding the brand, the nav tabs with Dungeons
 /// selected (not interactive here), then, pushed to the right, the
-/// outlined "Open share code" and the compact brass "New dungeon" with a
-/// 16 px plus, 8 apart.
+/// outlined "Open share code", the outlined "Blank map" when [onBlankMap]
+/// is given (Floors-Details.dc.html) and the compact brass "New dungeon"
+/// with a 16 px plus, 8 apart.
 ///
 /// The kit's 40 px buttons make this bar 60 tall against the editor's 56.
 class LandingTopBar extends StatelessWidget {
@@ -71,7 +72,14 @@ class LandingTopBar extends StatelessWidget {
     required this.onHouseRules,
     required this.onOpenShareCode,
     required this.onNewDungeon,
+    this.onBlankMap,
   });
+
+  /// "Blank map": a new dungeon on an empty grid, or null to leave it out.
+  final VoidCallback? onBlankMap;
+
+  /// Key of the "Blank map" button.
+  static const blankMapKey = ValueKey('landing-blank-map');
 
   /// The House rules tab.
   final VoidCallback onHouseRules;
@@ -109,6 +117,15 @@ class LandingTopBar extends StatelessWidget {
                   label: 'Open share code',
                   onPressed: onOpenShareCode,
                 ),
+                if (onBlankMap != null) ...[
+                  const SizedBox(width: 8),
+                  DelveOutlinedButton(
+                    key: blankMapKey,
+                    label: 'Blank map',
+                    icon: const DelveIcon(DelveIcons.blankMap),
+                    onPressed: onBlankMap,
+                  ),
+                ],
                 const SizedBox(width: 8),
                 DelvePrimaryButton(
                   key: newDungeonKey,
@@ -151,13 +168,18 @@ class ExportMenuActions {
     required this.onCopyShareCode,
     required this.onSaveMapPng,
     required this.onPasteShareCode,
+    this.onSaveAllFloorsPng,
   });
 
   /// "Copy share code".
   final VoidCallback onCopyShareCode;
 
-  /// "Save map PNG".
+  /// "Save map PNG": the floor on screen.
   final VoidCallback onSaveMapPng;
+
+  /// "Save all floors (PNG)", shown when the dungeon has several floors
+  /// (Floors-Details.dc.html); null hides it.
+  final VoidCallback? onSaveAllFloorsPng;
 
   /// "Paste share code" (below the divider).
   final VoidCallback onPasteShareCode;
@@ -217,9 +239,14 @@ class EditorTopBar extends StatelessWidget {
           ),
           // Main.dc.html line 34: `flex: 1 1 20px`.
           const SizedBox.shrink(),
+          // Main-Edit-Details.dc.html: every tool is live, its tooltip
+          // names its hotkey.
           ToolPalette(
             selected: session.tool,
             onSelected: session.setTool,
+            tools: DelveTool.values,
+            enabledTools: DelveTool.values.toSet(),
+            showHotkeys: true,
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -245,7 +272,12 @@ class EditorTopBar extends StatelessWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              SeedChip(seed: session.params.seed),
+              // Floors-Details.dc.html: "· edited" once the map has hand
+              // edits; a blank start has no seed to copy.
+              if (session.blankOrigin)
+                const CustomMapLabel()
+              else
+                SeedChip(seed: session.params.seed, edited: session.custom),
               const SizedBox(width: 8),
               _maybeComingLater(
                 enabled: onExport != null,
@@ -254,7 +286,9 @@ class EditorTopBar extends StatelessWidget {
                         label: 'Export',
                         icon: DelveIcon(DelveIcons.export),
                       )
-                    : ExportMenu(actions: onExport!),
+                    : ExportMenu(
+                        actions: onExport!,
+                        allFloors: session.dungeon.floors.length > 1),
               ),
             ],
           ),
@@ -273,11 +307,18 @@ class EditorTopBar extends StatelessWidget {
 /// Opening the menu focuses its first row; arrow keys move between rows,
 /// Enter or Space activates one and Escape closes the menu.
 class ExportMenu extends StatefulWidget {
-  /// The Export button for [actions].
-  const ExportMenu({super.key, required this.actions});
+  /// The Export button for [actions]. [allFloors] adds "Save all floors
+  /// (PNG)" when [ExportMenuActions.onSaveAllFloorsPng] is given.
+  const ExportMenu({super.key, required this.actions, this.allFloors = false});
 
   /// What the rows do.
   final ExportMenuActions actions;
+
+  /// Whether the dungeon has several floors.
+  final bool allFloors;
+
+  /// Key of the "Save all floors (PNG)" row.
+  static const saveAllKey = ValueKey('export-save-all-floors');
 
   /// Key of the "Copy share code" row.
   static const copyKey = ValueKey('export-copy-share-code');
@@ -390,10 +431,18 @@ class _ExportMenuState extends State<ExportMenu> {
         ),
         _item(
           key: ExportMenu.saveKey,
-          label: 'Save map PNG',
+          label:
+              widget.allFloors ? 'Save map PNG (this floor)' : 'Save map PNG',
           icon: DelveIcons.export,
           onPressed: actions.onSaveMapPng,
         ),
+        if (widget.allFloors && actions.onSaveAllFloorsPng != null)
+          _item(
+            key: ExportMenu.saveAllKey,
+            label: 'Save all floors (PNG)',
+            icon: DelveIcons.export,
+            onPressed: actions.onSaveAllFloorsPng!,
+          ),
         Container(
           height: 1,
           margin: const EdgeInsets.symmetric(vertical: 4),
@@ -413,6 +462,51 @@ class _ExportMenuState extends State<ExportMenu> {
       ),
     );
   }
+}
+
+/// The seed chip's place on a map started blank (Floors-Details.dc.html):
+/// "Custom map" in mono 12.5 #C9D0DC, 36 px, padding 0 12, r10, a dashed
+/// #2E3950 border on #131924. Not a button: there is no seed to copy.
+class CustomMapLabel extends StatelessWidget {
+  /// The label.
+  const CustomMapLabel({super.key});
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+        painter: _DashedRRectPainter(),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 36),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: DelveColors.surface,
+            borderRadius: BorderRadius.circular(DelveRadii.control),
+          ),
+          child: Text('Custom map',
+              style: DelveText.mono(12.5, color: DelveColors.onSurfaceSoft)),
+        ),
+      );
+}
+
+class _DashedRRectPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rrect = RRect.fromRectAndRadius((Offset.zero & size).deflate(0.5),
+        const Radius.circular(DelveRadii.control));
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1
+      ..color = DelveColors.outlineStrong;
+    for (final metric in (Path()..addRRect(rrect)).computeMetrics()) {
+      for (var d = 0.0; d < metric.length; d += 7) {
+        canvas.drawPath(
+            metric.extractPath(d, math.min(d + 4, metric.length)), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashedRRectPainter oldDelegate) => false;
 }
 
 Widget _maybeComingLater({required bool enabled, required Widget child}) =>

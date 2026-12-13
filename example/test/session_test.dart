@@ -152,9 +152,12 @@ void main() {
     expect(_count(s, s.zoomOut), 0);
   });
 
-  test('setTool ignores disabled tools', () {
+  test('setTool accepts every tool; drawing tools switch to the DM view',
+      () {
+    s.setView(MapView.players);
     s.setTool(DelveTool.erase);
-    expect(s.tool, DelveTool.select);
+    expect(s.tool, DelveTool.erase);
+    expect(s.view, MapView.dm);
   });
 
   test('setRules re-clamps rooms and keeps the seed', () {
@@ -194,12 +197,42 @@ void main() {
     expect(_count(s, () => s.setPurpose(2, null)), 1);
     expect(_count(s, s.undo), 1);
     expect(_count(s, s.redo), 1);
+    expect(_count(s, () => s.setTool(DelveTool.drawRoom)), 1);
     expect(_count(s, () => s.setTool(DelveTool.drawRoom)), 0);
     expect(_count(s, () => s.setRules(HouseRules.defaults())), 1);
   });
 
   test('endingRoomNumber is the last room', () {
     expect(s.endingRoomNumber, s.dungeon.layout.rooms.length);
+  });
+
+  group('several floors', () {
+    late DungeonSession deep;
+    setUp(() => deep =
+        DungeonSession(params: const DungeonParams(floors: 3), started: true));
+
+    test('endingRoomNumber is the last floor\'s ending room', () {
+      final last = deep.dungeon.floors.last;
+      expect(deep.endingRoomNumber, last.endingRoom!.number);
+      expect(deep.endingRoomNumber, deep.dungeon.totalRooms);
+      expect(deep.dungeon.layout.roomByNumberOrNull(deep.endingRoomNumber!),
+          isNull);
+    });
+
+    test('notes on deeper floors survive pruning', () {
+      final second = deep.dungeon.floors[1].rooms.first.number;
+      final third = deep.dungeon.floors[2].rooms.last.number;
+      expect(second, greaterThan(deep.dungeon.layout.placedRooms));
+      deep.setNote(second, 'Floor 2 shrine');
+      deep.setPurpose(third, 'Vault');
+      deep.setNote(999, 'No such room');
+      deep.selectRoom(third);
+      // Switching rules rebuilds the map and drops notes on missing rooms.
+      deep.setRules(HouseRules.defaults());
+      expect(deep.notes, {second: 'Floor 2 shrine'});
+      expect(deep.purposeOverrides, {third: 'Vault'});
+      expect(deep.selectedRoom, third);
+    });
   });
 
   testWidgets('DungeonScope.of rebuilds dependents', (tester) async {
@@ -298,7 +331,7 @@ void main() {
     final theirs = HouseRules.defaults().copyWith(goldPerCrPerRoom: 80);
     final params = s.params.copyWith(seed: 1234, rooms: 6, lootNonce: 2);
     final before = s.resetCount;
-    final cleared = s.notesClearedCount;
+    final cleared = s.clearedCount;
     expect(
         _count(
             s,
@@ -328,7 +361,7 @@ void main() {
     expect(s.displayName, 'Friday');
     expect(s.started, isFalse);
     expect(s.resetCount, before + 1);
-    expect(s.notesClearedCount, cleared);
+    expect(s.clearedCount, cleared);
 
     // Defaults: current rules and palette, no notes, no title, started.
     s.reset(params: const DungeonParams());
@@ -388,31 +421,31 @@ void main() {
     expect(s.notes, {2: 'after reroll'});
   });
 
-  test('notesClearedCount moves only when notes or purposes were non-empty',
+  test('clearedCount moves only when notes or purposes were non-empty',
       () {
-    expect(s.notesClearedCount, 0);
+    expect(s.clearedCount, 0);
     s.generate();
     s.apply(s.params.copyWith(rooms: s.params.rooms - 1));
-    expect(s.notesClearedCount, 0);
+    expect(s.clearedCount, 0);
     s.setNote(2, 'x');
     s.rerollLoot();
     s.apply(s.params.copyWith(cr: s.params.cr + 1));
-    expect(s.notesClearedCount, 0);
+    expect(s.clearedCount, 0);
     s.generate();
-    expect(s.notesClearedCount, 1);
+    expect(s.clearedCount, 1);
     s.setPurpose(1, 'Shrine');
     s.loadShared(s.params.copyWith(seed: s.params.seed + 1));
-    expect(s.notesClearedCount, 2);
+    expect(s.clearedCount, 2);
     // Undo brings them back and redo clears them again; neither counts.
     s.undo();
     expect(s.purposeOverrides, {1: 'Shrine'});
     s.redo();
     expect(s.purposeOverrides, isEmpty);
-    expect(s.notesClearedCount, 2);
+    expect(s.clearedCount, 2);
     // Neither does reset.
     s.setNote(1, 'y');
     s.reset(params: s.params.copyWith(seed: 5));
-    expect(s.notesClearedCount, 2);
+    expect(s.clearedCount, 2);
   });
 
   test('displayName is the title, else the generated name', () {

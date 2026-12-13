@@ -16,18 +16,49 @@ import 'rng.dart';
 ///    (deepest by corridor hops, biggest on a tie), and number the rest by
 ///    depth.
 /// 5. Choose door types, room kinds for the danger, traps and stairs.
+///
+/// Deeper floors of a multi-floor dungeon change only steps 1 and 4: the
+/// first room is placed around the cell under the stairs down of the floor
+/// above, and that room is the floor's way in (its landing).
 class LayoutGenerator {
   const LayoutGenerator();
 
+  /// Builds one floor.
+  ///
+  /// [seed] is used as given; for floor k of a dungeon pass
+  /// `floorSeed(dungeonSeed, k)`. [floor] is the floor's position, 0 for the
+  /// top floor; deeper floors call their way in a [RoomKind.landing].
+  /// [numberOffset] is added to every room number, so numbers run on from
+  /// the floors above. [arrival] is the stairs down of the floor above
+  /// (null on the top floor): the first room is built around it and it
+  /// becomes [DungeonLayout.stairs]. With [hasFloorBelow] the deepest room
+  /// is a [RoomKind.descent] instead of the ending room and gets
+  /// [DungeonLayout.stairsDown].
+  ///
+  /// With the defaults (the top floor of a one-floor dungeon) the result is
+  /// exactly what this generator built before floors existed. The top floor
+  /// of a deeper dungeon differs only in the descent kind and stairs down;
+  /// no extra random draws are made.
   DungeonLayout generate({
     required int width,
     required int height,
     required int rooms,
     required int seed,
     required Danger danger,
+    int floor = 0,
+    int numberOffset = 0,
+    GridPoint? arrival,
+    bool hasFloorBelow = false,
   }) {
     final requested = math.max(1, rooms);
     final r = Mulberry32(seed);
+    // The arrival cell, pulled inside the border so a room can contain it.
+    final arrive = arrival == null
+        ? null
+        : GridPoint(math.max(1, math.min(arrival.x, width - 2)),
+            math.max(1, math.min(arrival.y, height - 2)));
+    // An integer in [lo, hi], or lo if the range is empty.
+    int drawIn(int lo, int hi) => r.nextInt(lo, lo > hi ? lo : hi);
 
     // 1. Rooms.
     var maxD = math.max(
@@ -39,8 +70,18 @@ class LayoutGenerator {
         final w = r.nextInt(3, maxD);
         final h = r.nextInt(3, maxD);
         if (w > width - 2 || h > height - 2) continue;
-        final x = r.nextInt(1, width - w - 1);
-        final y = r.nextInt(1, height - h - 1);
+        final int x;
+        final int y;
+        if (arrive != null && boxes.isEmpty) {
+          // The arrival room: any position that keeps the arrival inside.
+          x = drawIn(math.max(1, arrive.x - w + 1),
+              math.min(arrive.x, width - w - 1));
+          y = drawIn(math.max(1, arrive.y - h + 1),
+              math.min(arrive.y, height - h - 1));
+        } else {
+          x = r.nextInt(1, width - w - 1);
+          y = r.nextInt(1, height - h - 1);
+        }
         var ok = true;
         for (final o in boxes) {
           if (x < o.x + o.w + 2 &&
@@ -162,7 +203,9 @@ class LayoutGenerator {
       adj[e.b].add(e.a);
     }
     var ent = 0;
-    for (var i = 0; i < n; i++) {
+    // On a deeper floor the first room, built around the arrival, is the
+    // way in.
+    for (var i = 0; arrive == null && i < n; i++) {
       final o = boxes[i];
       final cur = boxes[ent];
       if (o.cy > cur.cy || (o.cy == cur.cy && o.cx < cur.cx)) ent = i;
@@ -209,11 +252,11 @@ class LayoutGenerator {
       return boxes[a].cx - boxes[b].cx;
     });
     final number = List<int>.filled(n, 0);
-    if (n > 0) number[ent] = 1;
+    if (n > 0) number[ent] = numberOffset + 1;
     for (var k = 0; k < rest.length; k++) {
-      number[rest[k]] = k + 2;
+      number[rest[k]] = numberOffset + k + 2;
     }
-    if (end != ent) number[end] = n;
+    if (end != ent) number[end] = numberOffset + n;
 
     // 5. Doors, kinds, traps, stairs.
     var lockedDone = false;
@@ -235,9 +278,13 @@ class LayoutGenerator {
     final kinds = <RoomKind>[];
     for (var i = 0; i < n; i++) {
       if (i == ent) {
-        kinds.add(RoomKind.entrance);
+        kinds.add(floor > 0 || arrive != null
+            ? RoomKind.landing
+            : RoomKind.entrance);
       } else if (i == end) {
-        kinds.add(RoomKind.end);
+        // Kinds are chosen after every door draw and r2 never draws for this
+        // slot, so a descent changes nothing else on the floor.
+        kinds.add(hasFloorBelow ? RoomKind.descent : RoomKind.end);
       } else {
         kinds.add(pool[(r2.next() * pool.length).floor()]);
       }
@@ -278,6 +325,19 @@ class LayoutGenerator {
         ),
     ];
     final entBox = n > 0 ? boxes[ent] : null;
+    final GridPoint stairs = arrive ??
+        (entBox == null
+            ? const GridPoint(0, 0)
+            : GridPoint(entBox.cx, entBox.y + entBox.h - 1));
+    GridPoint? stairsDown;
+    if (hasFloorBelow && n > 0) {
+      // Top row centre: trap-room traps sit on the bottom row. A one-room
+      // floor holds both stairs, so step aside if they would share a cell.
+      final o = boxes[end];
+      stairsDown = GridPoint(o.cx, o.y);
+      if (stairsDown == stairs) stairsDown = GridPoint(o.cx, o.y + o.h - 1);
+      if (stairsDown == stairs) stairsDown = GridPoint(o.x, o.y);
+    }
     return DungeonLayout(
       width: width,
       height: height,
@@ -294,9 +354,8 @@ class LayoutGenerator {
             type: o.type,
           ),
       },
-      stairs: entBox == null
-          ? const GridPoint(0, 0)
-          : GridPoint(entBox.cx, entBox.y + entBox.h - 1),
+      stairs: stairs,
+      stairsDown: stairsDown,
       traps: traps,
       requestedRooms: requested,
     );

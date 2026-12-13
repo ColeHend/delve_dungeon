@@ -1,9 +1,16 @@
+import 'package:delve_dungeon/delve_dungeon.dart';
+import 'package:delve_dungeon_example/app/session.dart';
 import 'package:delve_dungeon_example/desktop/editor_screen.dart';
+import 'package:delve_dungeon_example/desktop/inspector.dart';
+import 'package:delve_dungeon_example/desktop/map_pane.dart';
 import 'package:delve_dungeon_example/landing/dungeon_actions.dart';
 import 'package:delve_dungeon_example/landing/dungeon_card.dart';
 import 'package:delve_dungeon_example/landing/landing_screen.dart';
 import 'package:delve_dungeon_example/main.dart';
+import 'package:delve_dungeon_example/phone/map_screen.dart';
 import 'package:delve_dungeon_example/phone/new_dungeon_screen.dart';
+import 'package:delve_dungeon_example/phone/room_sheet.dart';
+import 'package:delve_dungeon_example/phone/selection_bar.dart';
 import 'package:delve_dungeon_example/rules/house_rules_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -16,7 +23,8 @@ import 'landing/landing_support.dart';
 // controls that the design replaces. Checked on the phone flow (form, grid
 // sheet, map, room sheet, loot sheet, More menu), in the desktop editor
 // at 1280x800 (three columns) and 1024x768 (inspector under the map), on
-// both inspector tabs, on the House rules page (desktop and phone, its
+// both inspector tabs (with the room card's edit section, then a door's
+// card and the tool hint strip), on the House rules page (desktop and phone, its
 // menus and the discard dialog open), and on the landing screen (phone
 // and desktop, empty and full, with the actions sheet or menu and the
 // rename and delete dialogs open), with every scroll view scrolled
@@ -119,6 +127,35 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Show coordinates'), findsOneWidget);
     check('in the More menu');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    // Phase 6 edit UI: the edit bar, the selection bar, the Room sheet's
+    // Edit room section and the Floors sheet.
+    final session =
+        DungeonScope.read(tester.element(find.byType(PhoneMapScreen)));
+    await tester.tap(find.bySemanticsLabel('Place stairs'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(PhoneMapScreen.editBarKey), findsOneWidget);
+    check('with the edit bar');
+    await tester.tap(find.byKey(PhoneMapScreen.doneKey));
+    await tester.pumpAndSettle();
+    final o = session.dungeon.layout.openings.values.first;
+    session.select(OpeningSelection(0, GridEdge(o.x, o.y, o.vertical)));
+    await tester.pumpAndSettle();
+    expect(find.byKey(PhoneSelectionBar.barKey), findsOneWidget);
+    check('with the selection bar');
+    session.selectRoom(1);
+    await tester.pumpAndSettle();
+    expect(find.byKey(PhoneRoomEditSection.sectionKey), findsOneWidget);
+    check('with Edit room');
+    session.selectRoom(null);
+    session.apply(session.params.copyWith(floors: 2));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(PhoneMapScreen.floorChipKey));
+    await tester.pumpAndSettle();
+    expect(find.text('Add floor below'), findsOneWidget);
+    check('in the Floors sheet');
     semantics.dispose();
   });
 
@@ -148,7 +185,24 @@ void main() {
       tester.semantics.tap(find.semantics.byLabel(RegExp(r'^Room 1, ')).first);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('room-detail-1')), findsOneWidget);
+      // Phase 5: the room card's edit section is open in the DM view.
+      expect(find.byKey(Inspector.editSectionKey), findsOneWidget);
       await scrollColumns('on the Rooms tab');
+
+      // A door's card, with Place stairs active (the hint strip and its
+      // Up | Down choice).
+      final session =
+          DungeonScope.read(tester.element(find.byType(EditorScreen)));
+      final layout = session.dungeon.layout;
+      final o = layout.openings.values.first;
+      // (Picking a tool drops a door selection, so the tool goes first.)
+      session.setTool(DelveTool.placeStairs);
+      session.select(OpeningSelection(0, GridEdge(o.x, o.y, o.vertical)));
+      await tester.pumpAndSettle();
+      expect(find.byKey(Inspector.selectionCardKey), findsOneWidget);
+      expect(find.byKey(MapPane.toolHintKey), findsOneWidget);
+      expect(find.byKey(MapPane.stairsDirectionKey), findsOneWidget);
+      await scrollColumns('with a door card and the tool hint');
       semantics.dispose();
     });
   }

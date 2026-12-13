@@ -81,7 +81,9 @@ class RoomBadge extends StatelessWidget {
 
 /// A locked or secret door of a room (Phone-Room.dc.html lines 146-147):
 /// 32 px, padding 0 10, r8, #182030 on #232C3D, 8 px gap, Inter 13.
-/// Locked shows a 14 x 7 #9DBDEB bar, secret a mono 12/700 "S".
+/// Locked shows a 14 x 7 #9DBDEB bar, secret a mono 12/700 "S"; on the
+/// desktop card, which lists every opening, a door a 14 x 7 outline and an
+/// arch its two jambs.
 class DoorChip extends StatelessWidget {
   /// The chip for [opening] on [room]'s wall, e.g. "Locked, south".
   const DoorChip({super.key, required this.opening, required this.room});
@@ -89,12 +91,13 @@ class DoorChip extends StatelessWidget {
   final Opening opening;
   final Room room;
 
-  /// "Locked", "Secret", "Door" or "Open".
+  /// "Locked", "Secret", "Door" or "Arch" (the desktop door card's names,
+  /// Main-Edit-Details.dc.html).
   static String typeLabel(DoorType type) => switch (type) {
         DoorType.locked => 'Locked',
         DoorType.secret => 'Secret',
         DoorType.door => 'Door',
-        DoorType.arch => 'Open',
+        DoorType.arch => 'Arch',
       };
 
   @override
@@ -110,7 +113,23 @@ class DoorChip extends StatelessWidget {
           height: 7,
           decoration: BoxDecoration(
               border: Border.all(color: DelveColors.doorGlyph, width: 2))),
-      DoorType.arch => const SizedBox(width: 14, height: 7),
+      // An open doorway: its two jambs.
+      DoorType.arch => const SizedBox(
+          width: 14,
+          height: 7,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              SizedBox(
+                  width: 2,
+                  height: 7,
+                  child: ColoredBox(color: DelveColors.doorGlyph)),
+              SizedBox(
+                  width: 2,
+                  height: 7,
+                  child: ColoredBox(color: DelveColors.doorGlyph)),
+            ],
+          )),
     };
     return Container(
       constraints: const BoxConstraints(minHeight: 32),
@@ -166,6 +185,9 @@ class RoomDetail extends StatefulWidget {
     this.onClose,
     this.dense = false,
     this.chipBleed,
+    this.floorNumber,
+    this.editSection,
+    this.onDoorTap,
   });
 
   final Dungeon dungeon;
@@ -182,6 +204,24 @@ class RoomDetail extends StatefulWidget {
   /// edges (`margin: 0 -16px; padding: 0 16px`). Defaults to the sheet's
   /// 16 px padding (14 for [dense], the card's).
   final double? chipBleed;
+
+  /// The room's floor, counted from 1, shown as a "Floor 2" tag beside the
+  /// title (Main-Floors.dc.html) and read with the header; null on a
+  /// one-floor dungeon.
+  final int? floorNumber;
+
+  /// Extra controls shown in the DM view between the loot and the notes:
+  /// the desktop card's "Edit room" section (Main-Floors.dc.html).
+  final Widget? editSection;
+
+  /// When given, the room's doors are listed as buttons that call it (the
+  /// keyboard path to a door's card). [dense] lists every opening on the
+  /// room's walls; the phone sheet its locked and secret doors.
+  final ValueChanged<Opening>? onDoorTap;
+
+  /// Every opening on [room]'s walls, read from the floor that holds it.
+  static List<Opening> roomOpenings(Dungeon dungeon, Room room) =>
+      dungeon.floors[dungeon.floorOf(room.number) ?? 0].openingsFor(room);
 
   /// The purpose chips: on the ending room "Final vault", "Boss lair",
   /// then "Fight", "Trap", "Puzzle", "Treasure"; other rooms get the last
@@ -207,9 +247,11 @@ class RoomDetail extends StatefulWidget {
     };
   }
 
-  /// The locked and secret doors on [room]'s walls.
+  /// The locked and secret doors on [room]'s walls, read from the floor
+  /// that holds it.
   static List<Opening> notableDoors(Dungeon dungeon, Room room) => [
-        for (final o in dungeon.layout.openingsFor(room))
+        for (final o in dungeon.floors[dungeon.floorOf(room.number) ?? 0]
+            .openingsFor(room))
           if (o.type == DoorType.locked || o.type == DoorType.secret) o,
       ];
 
@@ -276,6 +318,7 @@ class _RoomDetailState extends State<RoomDetail> {
     final title = widget.purpose ?? d.roomLabel(room);
     final items = d.loot.itemsInRoom(room.number);
     final doors = RoomDetail.notableDoors(d, room);
+    final floor = widget.floorNumber;
     final dims = dense
         ? '${room.width}×${room.height} squares · '
             '${room.widthFt}×${room.heightFt} ft'
@@ -298,15 +341,26 @@ class _RoomDetailState extends State<RoomDetail> {
               Semantics(
                 header: true,
                 liveRegion: true,
-                label: 'Room ${room.number}, $title',
+                label: 'Room ${room.number}, $title'
+                    '${floor == null ? '' : ', floor $floor'}',
                 excludeSemantics: true,
-                child: Text(
-                  title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: dense
-                      ? kitInter(15, weight: FontWeight.w600)
-                      : DelveText.roomTitle(),
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: dense
+                            ? kitInter(15, weight: FontWeight.w600)
+                            : DelveText.roomTitle(),
+                      ),
+                    ),
+                    if (floor != null) ...[
+                      const SizedBox(width: 8),
+                      _FloorTag(floor),
+                    ],
+                  ],
                 ),
               ),
               const SizedBox(height: 2),
@@ -334,6 +388,12 @@ class _RoomDetailState extends State<RoomDetail> {
         children.add(Text(RoomDetail.lootSentence(items),
             style: kitInter(12.5,
                 height: 1.45, color: DelveColors.onSurfaceVariant)));
+        final onDoorTap = widget.onDoorTap;
+        final openings = RoomDetail.roomOpenings(d, room);
+        if (onDoorTap != null && openings.isNotEmpty) {
+          children.add(_doorButtons(openings, onDoorTap));
+        }
+        if (widget.editSection != null) children.add(widget.editSection!);
       } else {
         for (final item in items) {
           children.add(LootItemRow(item: item, trailingLabel: 'Loot here'));
@@ -349,10 +409,20 @@ class _RoomDetailState extends State<RoomDetail> {
                 child: Text('Doors',
                     style: kitInter(13, color: DelveColors.muted)),
               ),
-              for (final o in doors) DoorChip(opening: o, room: room),
+              for (final o in doors)
+                if (widget.onDoorTap == null)
+                  DoorChip(opening: o, room: room)
+                else
+                  _DoorButton(
+                      opening: o,
+                      room: room,
+                      // A phone touch target round the small chip.
+                      minHeight: 44,
+                      onTap: () => widget.onDoorTap!(o)),
             ],
           ));
         }
+        if (widget.editSection != null) children.add(widget.editSection!);
       }
       children.add(_notesField());
     }
@@ -379,6 +449,29 @@ class _RoomDetailState extends State<RoomDetail> {
       child: column,
     );
   }
+
+  Widget _doorButtons(List<Opening> openings, ValueChanged<Opening> onTap) =>
+      Semantics(
+        container: true,
+        explicitChildNodes: true,
+        label: 'Doors',
+        child: Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: ExcludeSemantics(
+                child: Text('Doors',
+                    style: kitInter(12, color: DelveColors.muted)),
+              ),
+            ),
+            for (final o in openings)
+              _DoorButton(opening: o, room: widget.room, onTap: () => onTap(o)),
+          ],
+        ),
+      );
 
   Widget _chips(String title) {
     final d = widget.dungeon;
@@ -497,6 +590,61 @@ class _RoomDetailState extends State<RoomDetail> {
       ],
     );
   }
+}
+
+/// "Floor 2" beside a room card's title (Main-Floors.dc.html): 20 px,
+/// padding 0 7, r6, #0F141D on #232C3D, mono 11 #A3ADBF.
+class _FloorTag extends StatelessWidget {
+  const _FloorTag(this.floor);
+
+  final int floor;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        constraints: const BoxConstraints(minHeight: 20),
+        padding: const EdgeInsets.symmetric(horizontal: 7),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: DelveColors.surfaceSunken,
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: DelveColors.outline),
+        ),
+        child: Text('Floor $floor',
+            style: DelveText.mono(11, color: DelveColors.onSurfaceVariant)),
+      );
+}
+
+/// A [DoorChip] that is a button: selects that door ("Door, west wall").
+class _DoorButton extends StatelessWidget {
+  const _DoorButton(
+      {required this.opening,
+      required this.room,
+      required this.onTap,
+      this.minHeight = 0});
+
+  final Opening opening;
+  final Room room;
+  final VoidCallback onTap;
+
+  /// The tap target's least height; the chip is centred in it.
+  final double minHeight;
+
+  @override
+  Widget build(BuildContext context) => DelveTapTarget(
+        onTap: onTap,
+        semanticLabel: '${DoorChip.typeLabel(opening.type)}, '
+            '${opening.sideOf(room).label} wall',
+        focusRadius: DelveRadii.small,
+        builder: (context, state) => ConstrainedBox(
+          constraints: BoxConstraints(minHeight: minHeight),
+          child: Center(
+            widthFactor: 1,
+            heightFactor: 1,
+            child: ExcludeSemantics(
+                child: DoorChip(opening: opening, room: room)),
+          ),
+        ),
+      );
 }
 
 /// One row of the desktop Rooms list (Main.dc.html line 235): paper

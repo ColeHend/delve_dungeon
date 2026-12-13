@@ -96,6 +96,12 @@ class DelveColors {
 
   /// Modal barrier behind bottom sheets: rgba(5, 8, 12, .62).
   static const scrim = Color(0x9E05080C);
+
+  /// Border of the empty selection card's tile (Main-Draw.dc.html).
+  static const emptyTileBorder = Color(0xFF3A4660);
+
+  /// The dots between the desktop tool hint's parts (Main-Draw.dc.html).
+  static const hintSeparator = Color(0xFF5C6780);
 }
 
 /// Corner radii used in the design, named by their main use.

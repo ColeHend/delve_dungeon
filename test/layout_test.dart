@@ -45,8 +45,8 @@ void main() {
         [2, 12, 20, 4, 3, 'empty'],
         [7, 3, 1, 5, 5, 'empty'],
       ]);
-      expect(layout.entrance.number, 1);
-      expect(layout.endingRoom.width * layout.endingRoom.height, 36);
+      expect(layout.entrance!.number, 1);
+      expect(layout.endingRoom!.width * layout.endingRoom!.height, 36);
     });
 
     test('openings and door types', () {
@@ -152,8 +152,8 @@ void main() {
           danger: Danger.mixed);
       final numbers = layout.rooms.map((r) => r.number).toList()..sort();
       expect(numbers, List.generate(layout.placedRooms, (i) => i + 1));
-      expect(layout.entrance.kind, RoomKind.entrance);
-      if (layout.placedRooms > 1) expect(layout.endingRoom.kind, RoomKind.end);
+      expect(layout.entrance!.kind, RoomKind.entrance);
+      if (layout.placedRooms > 1) expect(layout.endingRoom!.kind, RoomKind.end);
     }
   });
 }

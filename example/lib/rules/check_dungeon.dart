@@ -4,6 +4,7 @@ import 'package:delve_dungeon/delve_dungeon.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../app/shell.dart' show usesPhoneLayout;
 import 'rules_widgets.dart';
 
 /// The modifier combinations the "Check a dungeon" Modifiers menu offers.
@@ -59,10 +60,12 @@ enum CheckModifiers {
 }
 
 /// The "Check a dungeon" aside (Rules.dc.html lines 150-162): padding 18,
-/// r16, #131924, a rgba(226,168,75,0.35) border, gap 16. A 2 x 2 grid (gap
-/// 10) of CR, Rooms, Size and Modifiers (12 px #8792A8 labels over 38 px
-/// `.fld` boxes); the five [explainLoot] steps for [rules] and [params] as
-/// a numbered list (gap 14); and "Generate with these rules".
+/// r16, #131924, a rgba(226,168,75,0.35) border, gap 16. CR, Rooms and a
+/// Floors stepper (Floors-Details.dc.html; Rooms reads "Rooms per floor"
+/// above one floor), then Size and Modifiers (12 px #8792A8 labels over
+/// 38 px `.fld` boxes, gap 10); the five [explainLoot] steps for [rules]
+/// and [params] as a numbered list (gap 14; rooms and gold count every
+/// floor); and "Generate with these rules", which carries the floors.
 class CheckDungeonPanel extends StatelessWidget {
   /// The panel for [params] under [rules]. [onGenerate] null disables the
   /// button (the rules are not valid).
@@ -112,6 +115,33 @@ class CheckDungeonPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final band = rules.sizes[params.size];
     final steps = CheckDungeonPanel.steps(rules, params);
+    final floors = params.floors;
+    final roomsLabel = floors > 1 ? 'Rooms per floor' : 'Rooms';
+    final phone = usesPhoneLayout(MediaQuery.sizeOf(context));
+    // Floors-Details.dc.html: 30 x 38 buttons around a mono 13 value; 26
+    // wide on desktop, where the card is narrower than the artboard's 420,
+    // so the value keeps some room. 44 x 44 on a phone.
+    final floorsStepper = DelveCompactStepper(
+      key: const ValueKey('check-floors'),
+      label: 'Floors',
+      buttonWidth: phone ? 44 : 26,
+      valueText: '$floors',
+      increasedValue: '${floors + 1}',
+      decreasedValue: '${floors - 1}',
+      decrementLabel: 'Fewer floors',
+      incrementLabel: 'More floors',
+      height: phone ? 44 : 38,
+      buttonColor: DelveColors.surfaceContainer,
+      valueStyle: DelveText.mono(13),
+      valueBorder: DelveColors.outlineStrong,
+      valueRadius: DelveRadii.toggleDesktop,
+      onDecrement: floors > 1
+          ? () => onChanged(params.copyWith(floors: floors - 1))
+          : null,
+      onIncrement: floors < DungeonParams.maxFloors
+          ? () => onChanged(params.copyWith(floors: floors + 1))
+          : null,
+    );
     // The card's header names it; a container label would read the title
     // twice.
     return Semantics(
@@ -145,19 +175,29 @@ class CheckDungeonPanel extends StatelessWidget {
                   const SizedBox(width: 10),
                   Expanded(
                     child: _Labelled(
-                      label: 'Rooms',
+                      label: roomsLabel,
                       child: CheckNumberField(
                         key: const ValueKey('check-rooms'),
                         value: params.rooms,
                         min: band?.minRooms ?? 1,
                         max: band?.stepperMaxRooms ?? HouseRules.maxRoomsLimit,
-                        semanticLabel: 'Rooms',
+                        semanticLabel: roomsLabel,
                         onChanged: (v) => onChanged(params.copyWith(rooms: v)),
                       ),
                     ),
                   ),
+                  if (!phone) ...[
+                    const SizedBox(width: 10),
+                    Expanded(child: floorsStepper),
+                  ],
                 ],
               ),
+              // On a phone the Floors stepper takes its own row, so its
+              // buttons can be full 44 x 44 touch targets.
+              if (phone) ...[
+                const SizedBox(height: 10),
+                floorsStepper,
+              ],
               const SizedBox(height: 10),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.end,

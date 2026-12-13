@@ -1,11 +1,20 @@
 import 'package:delve_dungeon/delve_dungeon.dart';
 import 'package:flutter/material.dart';
 
+import '../app/edit_details.dart';
 import '../app/session.dart';
+import '../app/share_actions.dart' show floorHeading;
+import 'editor_focus.dart';
 
 /// The desktop editor's right panel (Main.dc.html lines 169-243, the
-/// `<aside aria-label="Loot and rooms">`): a Loot | Rooms · N toggle over
-/// the loot panel or the selected-room card and the room list.
+/// `<aside aria-label="Loot and rooms">`; Main-Floors.dc.html,
+/// Main-Draw.dc.html and Main-Edit-Details.dc.html): a Loot | Rooms · N
+/// toggle over the loot panel or the Rooms tab.
+///
+/// The Rooms tab shows the selection's card (a room with its "Edit room"
+/// section, or a door, trap or stairs), or an empty card with "Add room";
+/// then "All rooms" with "Renumber rooms", grouped by floor when there are
+/// several.
 ///
 /// Padding 16 18 22, gap 14 (line 169). The panel's #131924 fill and left
 /// border belong to the editor layout around it. Reads everything from the
@@ -23,9 +32,37 @@ class Inspector extends StatelessWidget {
   /// Key of the panel's own scroll view (bounded heights only).
   static const scrollKey = ValueKey('inspector-scroll');
 
-  /// Shown above the room list when no room is selected (the artboard
-  /// always has one selected; this is the empty state).
+  /// Key of the room card's "Edit room" section.
+  static const editSectionKey = ValueKey('room-edit-section');
+
+  /// Key of the door, trap or stairs card.
+  static const selectionCardKey = ValueKey('selection-card');
+
+  /// Key of the "Add room" button.
+  static const addRoomKey = ValueKey('add-room');
+
+  /// Key of the "Renumber rooms" button.
+  static const renumberKey = ValueKey('renumber-rooms');
+
+  /// Key of the "Delete room" button.
+  static const deleteRoomKey = ValueKey('delete-room');
+
+  /// The empty card's title, when nothing is selected (Main-Draw.dc.html).
   static const noSelection = 'Select a room on the map';
+
+  /// The note beside "Delete room" (Main-Floors.dc.html).
+  static const lootNote = 'Adding or deleting a room re-rolls where loot sits.';
+
+  /// Why "Add room" did nothing.
+  static const noSpaceRefusal = noFreeSpotRefusal;
+
+  /// Room kinds in the edit card's order (Main-Floors.dc.html).
+  static const kindOrder = roomKindOrder;
+
+  /// Adds a 3 × 3 room at the first free spot on the floor on screen
+  /// ([firstFreeRect]), or says why not. Returns whether it was added.
+  static bool addRoom(BuildContext context, DungeonSession session) =>
+      addFreeRoom(context, session);
 
   @override
   Widget build(BuildContext context) {
@@ -45,9 +82,8 @@ class Inspector extends StatelessWidget {
             trackColor: DelveColors.surfaceSunken,
             segments: [
               const DelveSegment(InspectorTab.loot, 'Loot'),
-              DelveSegment(
-                  InspectorTab.rooms, 'Rooms · ${d.layout.placedRooms}',
-                  semanticLabel: 'Rooms, ${d.layout.placedRooms}'),
+              DelveSegment(InspectorTab.rooms, 'Rooms · ${d.totalRooms}',
+                  semanticLabel: 'Rooms, ${d.totalRooms}'),
             ],
             selected: session.inspectorTab,
             onChanged: session.setInspectorTab,
@@ -60,6 +96,7 @@ class Inspector extends StatelessWidget {
               rules: session.rules,
               onReroll: session.rerollLoot,
               dense: true,
+              showFloors: true,
             )
           else
             _RoomsTab(session: session),
@@ -79,8 +116,9 @@ class Inspector extends StatelessWidget {
   }
 }
 
-/// The Rooms tab (Main.dc.html lines 222-243): the selected-room card,
-/// then a row per room, gap 12 between them and 6 between rows.
+/// The Rooms tab (Main.dc.html lines 222-243, Main-Floors.dc.html): the
+/// selection's card, then "All rooms" and a row per room, grouped by floor
+/// when there are several; 14 between the blocks and 6 between rows.
 class _RoomsTab extends StatelessWidget {
   const _RoomsTab({required this.session});
 
@@ -89,38 +127,60 @@ class _RoomsTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final d = session.dungeon;
-    final layout = d.layout;
     final n = session.selectedRoom;
-    final selected = n == null ? null : layout.roomByNumberOrNull(n);
-    final rooms = [...layout.rooms]
-      ..sort((a, b) => a.number.compareTo(b.number));
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (selected != null)
-          // Lines 224-231: r14 #182030 card, brass 40 % border, padding 14.
-          RoomDetail(
-            key: ValueKey('room-detail-${selected.number}'),
-            dungeon: d,
-            room: selected,
-            view: session.view,
-            purpose: session.purposeOverrides[selected.number],
-            // The desktop card has no purpose chips.
-            onPurposeChanged: null,
-            notes: session.notes[selected.number] ?? '',
-            onNotesChanged: (t) => session.setNote(selected.number, t),
-            onClose: () => session.selectRoom(null),
-            dense: true,
-          )
-        else
-          const Text(
-            Inspector.noSelection,
-            key: ValueKey('no-room-selected'),
-            style: TextStyle(fontSize: 13, color: DelveColors.muted),
-          ),
-        const SizedBox(height: 12),
-        // Lines 233-241: the room list; picking a row keeps this tab.
+    final found = n == null ? null : d.roomByNumber(n);
+    final selection = session.selection;
+    final many = d.floors.length > 1;
+    final dm = session.view == MapView.dm;
+
+    Widget? card;
+    if (selection is OpeningSelection ||
+        selection is TrapSelection ||
+        selection is StairsSelection) {
+      card = _SelectionCard(session: session, selection: selection!);
+    } else if (found != null) {
+      final room = found.room;
+      card = RoomDetail(
+        key: ValueKey('room-detail-${room.number}'),
+        dungeon: d,
+        room: room,
+        view: session.view,
+        purpose: session.purposeOverrides[room.number],
+        // The desktop card has no purpose chips.
+        onPurposeChanged: null,
+        notes: session.notes[room.number] ?? '',
+        onNotesChanged: (t) => session.setNote(room.number, t),
+        onClose: () {
+          session.selectRoom(null);
+          EditorFocus.focusCardSoon(context);
+        },
+        dense: true,
+        floorNumber: many ? found.floor + 1 : null,
+        onDoorTap: dm
+            ? (o) {
+                session.select(OpeningSelection(
+                    found.floor, GridEdge(o.x, o.y, o.vertical)));
+                // The door card replaces this one: go to its type chips.
+                EditorFocus.focusCardSoon(context);
+              }
+            : null,
+        editSection: dm
+            ? _RoomEditSection(session: session, room: room, floor: found.floor)
+            : null,
+      );
+    }
+    // The empty card shares the node, so focus has somewhere to go when a
+    // card button clears the selection ([EditorFocus.focusCardSoon]).
+    Widget shown = card ?? _EmptyCard(session: session);
+    final node = EditorFocus.maybeOf(context)?.cardNode;
+    if (node != null) {
+      shown = Focus(focusNode: node, includeSemantics: false, child: shown);
+    }
+
+    final groups = <Widget>[];
+    for (var f = 0; f < d.floors.length; f++) {
+      final rooms = d.floors[f].roomsByNumber;
+      final rows = [
         for (var i = 0; i < rooms.length; i++) ...[
           if (i > 0) const SizedBox(height: 6),
           RoomRow(
@@ -132,7 +192,659 @@ class _RoomsTab extends StatelessWidget {
             onTap: () => session.selectRoom(rooms[i].number),
           ),
         ],
+      ];
+      if (!many) {
+        groups.addAll(rows);
+        continue;
+      }
+      final title = floorHeading(d.floors[f], f);
+      if (f > 0) groups.add(const SizedBox(height: 14));
+      groups.add(_FloorHeading(
+          title: title, current: f == session.floorIndex, floor: f));
+      if (rows.isNotEmpty) groups.add(const SizedBox(height: 8));
+      groups.addAll(rows);
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        shown,
+        const SizedBox(height: 14),
+        // Main-Floors.dc.html: "All rooms", Renumber rooms, Add room. The
+        // buttons drop under the heading when large text needs the room.
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          runSpacing: 6,
+          children: [
+            Semantics(
+              header: true,
+              child: Text('All rooms',
+                  style: Theme.of(context).textTheme.labelMedium),
+            ),
+            // Map edits, so DM view only (as the edit card).
+            if (dm)
+              Wrap(
+                spacing: 4,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  _BrassTextButton(
+                    key: Inspector.renumberKey,
+                    label: 'Renumber rooms',
+                    onPressed: d.totalRooms == 0
+                        ? null
+                        : () => runEdit(context, session, const Renumber()),
+                  ),
+                  if (card != null) ...[
+                    const SizedBox(width: 4),
+                    _AddRoomButton(session: session, compact: true),
+                  ],
+                ],
+              ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        ...groups,
       ],
     );
   }
+}
+
+/// "Floor 2 · rooms 9–16" over its rows (Main-Floors.dc.html): an 11 px
+/// overline with a brass "On the map" tag on the floor showing and a
+/// hairline to the end.
+class _FloorHeading extends StatelessWidget {
+  const _FloorHeading(
+      {required this.title, required this.current, required this.floor});
+
+  final String title;
+  final bool current;
+  final int floor;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        header: true,
+        label: current ? '$title, on the map' : title,
+        excludeSemantics: true,
+        child: Row(
+          children: [
+            Text(title.toUpperCase(), style: DelveText.overline()),
+            if (current) ...[
+              const SizedBox(width: 8),
+              const Text('On the map',
+                  style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: DelveColors.primary)),
+            ],
+            const SizedBox(width: 8),
+            const Expanded(
+                child: SizedBox(
+                    height: 1, child: ColoredBox(color: DelveColors.outline))),
+          ],
+        ),
+      );
+}
+
+/// The card when nothing is selected (Main-Draw.dc.html): a dashed tile,
+/// "Select a room on the map", a line on what the card is for, and "Add
+/// room" with its note.
+class _EmptyCard extends StatelessWidget {
+  const _EmptyCard({required this.session});
+
+  final DungeonSession session;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: DelveColors.surfaceContainer,
+          borderRadius: BorderRadius.circular(DelveRadii.card),
+          border: Border.all(color: DelveColors.outline),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(color: DelveColors.emptyTileBorder),
+                  ),
+                  child: const Center(
+                    child: DelveIcon(DelveIcons.select,
+                        size: 16, color: DelveColors.onSurfaceVariant),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    child: const Text(
+                      Inspector.noSelection,
+                      key: ValueKey('no-room-selected'),
+                      style:
+                          TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            const Text(
+              'Or pick one from the list below to edit its kind, size and '
+              'notes.',
+              style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.45,
+                  color: DelveColors.onSurfaceVariant),
+            ),
+            if (session.view == MapView.dm) ...[
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 10,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  _AddRoomButton(session: session),
+                  const ExcludeSemantics(
+                    child: Text('A 3 × 3 room in the first free spot',
+                        style: TextStyle(
+                            fontSize: 12,
+                            height: 1.35,
+                            color: DelveColors.muted)),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      );
+}
+
+/// "Add room": the kit's raised button in the empty card; with [compact]
+/// the "All rooms" row's small one (Main-Floors.dc.html: 30 tall, padding
+/// 0 10, r8, #2E3950 border on #1B2332, a 14 px plus, 12.5/600).
+class _AddRoomButton extends StatelessWidget {
+  const _AddRoomButton({required this.session, this.compact = false});
+
+  final DungeonSession session;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    void add() {
+      // From the empty card, the new room's card takes its place.
+      if (Inspector.addRoom(context, session) && !compact) {
+        EditorFocus.focusCardSoon(context, within: Inspector.editSectionKey);
+      }
+    }
+
+    if (!compact) {
+      return DelveRaisedButton(
+        key: Inspector.addRoomKey,
+        label: 'Add room',
+        icon: const DelveIcon(DelveIcons.plus),
+        onPressed: add,
+      );
+    }
+    return DelveTapTarget(
+      key: Inspector.addRoomKey,
+      onTap: add,
+      semanticLabel: 'Add room',
+      focusRadius: DelveRadii.small,
+      builder: (context, state) => Container(
+        constraints: const BoxConstraints(minHeight: 30),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: DelveColors.controlRaised,
+          borderRadius: BorderRadius.circular(DelveRadii.small),
+          border: Border.all(color: DelveColors.outlineStrong),
+        ),
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DelveIcon(DelveIcons.plus, size: 14, color: DelveColors.onSurface),
+            SizedBox(width: 6),
+            Text('Add room',
+                style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: DelveColors.onSurface)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The room card's "Edit room" section (Main-Floors.dc.html): kind pills
+/// (the kinds this floor allows, [kindRefusal]), Width / Height and
+/// Column / Row steppers, "Delete room" and its note. Shown in the DM view.
+class _RoomEditSection extends StatelessWidget {
+  const _RoomEditSection(
+      {required this.session, required this.room, required this.floor});
+
+  final DungeonSession session;
+  final Room room;
+  final int floor;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = session.dungeon;
+    final layout = d.floors[floor];
+    final count = d.floors.length;
+    final n = room.number;
+
+    void edit(EditOp op) => runRoomEdit(context, session, n, op);
+
+    VoidCallback? resize(int dw, int dh) {
+      final r = resizedRoomRect(layout, room, dw, dh);
+      return r == null ? null : () => edit(ResizeRoom(n, r));
+    }
+
+    VoidCallback? move(int dx, int dy) => canMoveRoom(layout, room, dx, dy)
+        ? () => edit(MoveRoom(n, dx, dy))
+        : null;
+
+    final kinds = roomKindChoices(room, floor, count);
+
+    return Container(
+      key: Inspector.editSectionKey,
+      padding: const EdgeInsets.only(top: 12),
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: DelveColors.outline)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Semantics(
+            header: true,
+            child: Text('EDIT ROOM', style: DelveText.overline()),
+          ),
+          const SizedBox(height: 10),
+          Semantics(
+            container: true,
+            explicitChildNodes: true,
+            label: 'Kind',
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final k in kinds)
+                  DelvePill(
+                    key: ValueKey('kind-${k.name}'),
+                    label: k.label,
+                    selected: k == room.kind,
+                    height: 28,
+                    fontSize: 12,
+                    horizontalPadding: 10,
+                    // The session drops the purpose override in the same
+                    // undo step ([DungeonSession.edit]). The current kind
+                    // keeps a callback so it is drawn enabled.
+                    onTap: () {
+                      if (k != room.kind) edit(SetRoomKind(n, k));
+                    },
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: DelveCompactStepper(
+                  key: const ValueKey('room-width'),
+                  // runEdit reads out every move and resize, from here,
+                  // the arrow keys or a drag on the map.
+                  announceChanges: false,
+                  label: 'Width (squares)',
+                  semanticLabel: 'Room width (squares)',
+                  valueText: '${room.width}',
+                  increasedValue: '${room.width + 1}',
+                  decreasedValue: '${room.width - 1}',
+                  decrementLabel: 'Narrower',
+                  incrementLabel: 'Wider',
+                  onDecrement: resize(-1, 0),
+                  onIncrement: resize(1, 0),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: DelveCompactStepper(
+                  key: const ValueKey('room-height'),
+                  announceChanges: false,
+                  label: 'Height (squares)',
+                  semanticLabel: 'Room height (squares)',
+                  valueText: '${room.height}',
+                  increasedValue: '${room.height + 1}',
+                  decreasedValue: '${room.height - 1}',
+                  decrementLabel: 'Shorter',
+                  incrementLabel: 'Taller',
+                  onDecrement: resize(0, -1),
+                  onIncrement: resize(0, 1),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: DelveCompactStepper(
+                  key: const ValueKey('room-column'),
+                  announceChanges: false,
+                  label: 'Column',
+                  valueText: columnLabel(room.x),
+                  increasedValue: columnLabel(room.x + 1),
+                  decreasedValue: room.x > 0 ? columnLabel(room.x - 1) : null,
+                  decrementLabel: 'Move left',
+                  incrementLabel: 'Move right',
+                  decrementIcon: DelveIcons.chevronLeft,
+                  incrementIcon: DelveIcons.chevronRight,
+                  onDecrement: move(-1, 0),
+                  onIncrement: move(1, 0),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: DelveCompactStepper(
+                  key: const ValueKey('room-row'),
+                  announceChanges: false,
+                  label: 'Row',
+                  valueText: '${room.y + 1}',
+                  increasedValue: '${room.y + 2}',
+                  decreasedValue: '${room.y}',
+                  decrementLabel: 'Move up',
+                  incrementLabel: 'Move down',
+                  decrementIcon: DelveIcons.chevronUp,
+                  incrementIcon: DelveIcons.chevronDown,
+                  onDecrement: move(0, -1),
+                  onIncrement: move(0, 1),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              _RedButton(
+                key: Inspector.deleteRoomKey,
+                label: 'Delete room',
+                compact: true,
+                onPressed: () {
+                  if (runRoomEdit(context, session, n, DeleteRoom(n))) {
+                    EditorFocus.focusCardSoon(context);
+                  }
+                },
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Text(Inspector.lootNote,
+                    style: TextStyle(
+                        fontSize: 12, height: 1.35, color: DelveColors.muted)),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The card of a selected door, trap or stairs (Main-Edit-Details.dc.html):
+/// a brass tile with the tool's icon, a title and a mono line, then the
+/// door's type chips, "Go to floor N" for stairs, and a red Remove button.
+/// Edits apply to the selection's own floor. No close button, as on the
+/// artboard: Escape or a click on the empty map clears the selection.
+class _SelectionCard extends StatelessWidget {
+  const _SelectionCard({required this.session, required this.selection});
+
+  final DungeonSession session;
+  final MapSelection selection;
+
+  @override
+  Widget build(BuildContext context) {
+    final details = SelectionCardInfo.of(session.dungeon, selection);
+    if (details == null) return const SizedBox.shrink();
+    final floor = details.floor;
+    void edit(EditOp op) {
+      session.setFloor(floor);
+      runEdit(context, session, op);
+    }
+
+    // Remove takes the card (and the focused button) away.
+    void remove(EditOp op) {
+      session.setFloor(floor);
+      if (runEdit(context, session, op)) EditorFocus.focusCardSoon(context);
+    }
+
+    final icon = details.icon;
+    final title = details.title;
+    final line = details.line;
+    final label = details.label;
+    final body = <Widget>[];
+    final edge = details.door;
+    final type = details.doorType;
+    // Map edits, so DM view only (as the room card's Edit room).
+    final dm = session.view == MapView.dm;
+    if (dm && edge != null && type != null) {
+      body.add(Semantics(
+        container: true,
+        explicitChildNodes: true,
+        label: 'Door type',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ExcludeSemantics(
+              child: Text('Type',
+                  style: TextStyle(fontSize: 12, color: DelveColors.muted)),
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                for (final t in DoorType.values) ...[
+                  if (t != DoorType.values.first) const SizedBox(width: 6),
+                  Expanded(
+                    child: DelvePill(
+                      key: ValueKey('door-type-${t.name}'),
+                      label: DoorChip.typeLabel(t),
+                      selected: t == type,
+                      horizontalPadding: 0,
+                      // The current type keeps a callback so it is drawn
+                      // (and read) as an enabled, pressed choice.
+                      onTap: () {
+                        if (t != type) edit(SetOpening(edge, t));
+                      },
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 8),
+            const Text('Click a door again to cycle its type',
+                style: TextStyle(
+                    fontSize: 12, height: 1.4, color: DelveColors.muted)),
+          ],
+        ),
+      ));
+    }
+    final target = details.goToFloor;
+    if (target != null) {
+      body.add(DelveRaisedButton(
+        key: const ValueKey('stairs-go-to-floor'),
+        label: 'Go to floor ${target + 1}',
+        // As on the phone: the other floor shows with nothing selected
+        // (these stairs are not on it).
+        onPressed: () {
+          session.select(null);
+          session.setFloor(target);
+          EditorFocus.focusCardSoon(context);
+        },
+      ));
+    }
+    if (dm) {
+      body.add(_RedButton(
+        key: ValueKey(details.removeKey),
+        label: details.removeLabel,
+        onPressed: () => remove(details.remove),
+      ));
+    }
+
+    return Semantics(
+      key: Inspector.selectionCardKey,
+      container: true,
+      explicitChildNodes: true,
+      label: label,
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: DelveColors.surfaceContainer,
+          borderRadius: BorderRadius.circular(DelveRadii.card),
+          border: Border.all(color: DelveColors.primaryBorder),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: DelveColors.primary,
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: Center(
+                    child:
+                        DelveIcon(icon, size: 18, color: DelveColors.onPrimary),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Semantics(
+                        header: true,
+                        liveRegion: true,
+                        child: Text(title,
+                            style: const TextStyle(
+                                fontSize: 15,
+                                height: 1.3,
+                                fontWeight: FontWeight.w600)),
+                      ),
+                      if (line.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(line,
+                            style:
+                                DelveText.mono(12, color: DelveColors.muted)),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            for (final w in body) ...[const SizedBox(height: 12), w],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A red outlined button with a bin (Main-Floors.dc.html "Delete room":
+/// 32 px, padding 0 11, r8; Main-Edit-Details.dc.html "Remove door": full
+/// width, 36 px, r10), danger text 12.5–13/600 on a danger 45 % border.
+class _RedButton extends StatelessWidget {
+  const _RedButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.compact = false,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = compact ? DelveRadii.small : DelveRadii.control;
+    return DelveTapTarget(
+      onTap: onPressed,
+      focusRadius: r,
+      builder: (context, state) => Container(
+        constraints: BoxConstraints(minHeight: compact ? 32 : 36),
+        padding: EdgeInsets.symmetric(horizontal: compact ? 11 : 14),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(r),
+          border: Border.all(
+              color: compact
+                  ? DelveColors.danger.withValues(alpha: 0.45)
+                  : DelveColors.outlineStrong),
+        ),
+        child: Row(
+          mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const DelveIcon(DelveIcons.trash,
+                size: 15, color: DelveColors.danger),
+            SizedBox(width: compact ? 6 : 8),
+            Flexible(
+              child: Text(label,
+                  style: TextStyle(
+                      fontSize: compact ? 12.5 : 13,
+                      fontWeight: FontWeight.w600,
+                      color: DelveColors.danger)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A brass text button ("Renumber rooms", Main-Floors.dc.html): 30 tall,
+/// padding 0 6, r8, brass 12.5/600; disabled at opacity .45.
+class _BrassTextButton extends StatelessWidget {
+  const _BrassTextButton(
+      {super.key, required this.label, required this.onPressed});
+
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => delveDisabledFade(
+        enabled: onPressed != null,
+        child: DelveTapTarget(
+          onTap: onPressed,
+          focusRadius: DelveRadii.small,
+          builder: (context, state) => Container(
+            constraints: const BoxConstraints(minHeight: 30),
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            // Centred without taking the row's whole width.
+            child: Center(
+              widthFactor: 1,
+              child: Text(label,
+                  style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: DelveColors.primary)),
+            ),
+          ),
+        ),
+      );
 }

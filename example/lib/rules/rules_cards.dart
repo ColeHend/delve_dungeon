@@ -597,10 +597,12 @@ class GoldCard extends StatelessWidget {
   final DungeonParams example;
 
   /// The example line for [rules] and [p].
+  /// Rooms count across every floor, as the generator's gold does.
   static String exampleLine(HouseRules rules, DungeonParams p) {
     final g = rules.goldPerCrPerRoom;
-    return 'CR ${p.cr} · ${p.rooms} rooms → ${p.cr} × ${p.rooms} × $g = '
-        '${formatGp(p.cr * p.rooms * g)}';
+    final n = p.rooms * p.floors;
+    return 'CR ${p.cr} · $n rooms → ${p.cr} × $n × $g = '
+        '${formatGp(p.cr * n * g)}';
   }
 
   @override

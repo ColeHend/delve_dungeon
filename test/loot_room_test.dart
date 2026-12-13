@@ -327,7 +327,7 @@ void main() {
     testWidgets('only the ending room offers Final vault and Boss lair',
         (tester) async {
       final d = artboardDungeon();
-      final end = d.layout.endingRoom;
+      final end = d.layout.endingRoom!;
       String? picked = 'unset';
       await pump(
         tester,
@@ -444,7 +444,7 @@ void main() {
         tester,
         RoomDetail(
           dungeon: d,
-          room: d.layout.endingRoom,
+          room: d.layout.endingRoom!,
           view: MapView.dm,
           notes: '',
           onNotesChanged: (v) => notes = v,
@@ -461,7 +461,7 @@ void main() {
         tester,
         RoomDetail(
           dungeon: d,
-          room: d.layout.endingRoom,
+          room: d.layout.endingRoom!,
           view: MapView.dm,
           notes: '',
           onNotesChanged: (_) {},
@@ -471,7 +471,7 @@ void main() {
       );
       expect(
           find.text('Holds +1 Weapon (Uncommon, top prize).'), findsOneWidget);
-      final end = d.layout.endingRoom;
+      final end = d.layout.endingRoom!;
       expect(
           find.text('${end.width}×${end.height} squares · '
               '${end.widthFt}×${end.heightFt} ft'),
@@ -484,7 +484,7 @@ void main() {
   group('RoomRow', () {
     testWidgets('selected row reports selection and taps', (tester) async {
       final d = artboardDungeon();
-      final end = d.layout.endingRoom;
+      final end = d.layout.endingRoom!;
       var taps = 0;
       await pump(
         tester,

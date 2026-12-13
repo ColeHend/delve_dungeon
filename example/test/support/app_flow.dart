@@ -9,12 +9,15 @@ import 'package:delve_dungeon_example/desktop/map_pane.dart';
 import 'package:delve_dungeon_example/desktop/top_bar.dart';
 import 'package:delve_dungeon_example/landing/dungeon_card.dart';
 import 'package:delve_dungeon_example/landing/landing_screen.dart';
+import 'package:delve_dungeon_example/phone/floor_sheet.dart';
 import 'package:delve_dungeon_example/phone/loot_sheet.dart';
 import 'package:delve_dungeon_example/phone/map_screen.dart';
 import 'package:delve_dungeon_example/phone/more_menu.dart';
 import 'package:delve_dungeon_example/phone/new_dungeon_screen.dart';
 import 'package:delve_dungeon_example/phone/phone_flow.dart';
+import 'package:delve_dungeon_example/phone/room_sheet.dart';
 import 'package:delve_dungeon_example/rules/house_rules_screen.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -99,14 +102,29 @@ FakeMapExporter? _fakeExporter(WidgetTester tester, Finder of) {
   return exporter is FakeMapExporter ? exporter : null;
 }
 
+bool _phoneWindow(WidgetTester tester) =>
+    usesPhoneLayout(tester.view.physicalSize / tester.view.devicePixelRatio);
+
 /// Drives the app once, through the phone flow on a phone-sized window
-/// ([usesPhoneLayout]) and through the desktop editor otherwise.
+/// ([usesPhoneLayout]) and through the desktop editor otherwise, then
+/// through the map editing flow ([exerciseEditing]).
 Future<void> exerciseApp(WidgetTester tester) async {
-  final view = tester.view;
-  if (usesPhoneLayout(view.physicalSize / view.devicePixelRatio)) {
+  if (_phoneWindow(tester)) {
     await exercisePhoneFlow(tester);
   } else {
     await exerciseDesktopFlow(tester);
+  }
+  await exerciseEditing(tester);
+}
+
+/// Drives the floors and hand editing controls of the layout the window
+/// calls for ([exercisePhoneEditing] or [exerciseDesktopEditing]). Starts
+/// on the map (or the desktop editor) of a one-floor generated dungeon.
+Future<void> exerciseEditing(WidgetTester tester) async {
+  if (_phoneWindow(tester)) {
+    await exercisePhoneEditing(tester);
+  } else {
+    await exerciseDesktopEditing(tester);
   }
 }
 
@@ -730,8 +748,9 @@ Future<void> exerciseDesktopFlow(WidgetTester tester) async {
 
 /// Landing -> New dungeon -> (phone: Generate dungeon) -> a DM note on room
 /// 1 -> back to the landing -> the entry is listed -> reopen it -> the note
-/// is there. Starts on the landing with an empty [library]; returns the
-/// note.
+/// is there -> the editing flow ([exerciseEditing]; on desktop it ends by
+/// reopening the entry with its map edits). Starts on the landing with an
+/// empty [library]; returns the note.
 Future<String> exerciseLandingFlow(
     WidgetTester tester, DungeonLibrary library) async {
   const note = 'Ogre den behind the east door';
@@ -782,6 +801,10 @@ Future<String> exerciseLandingFlow(
   await _show(tester, notes);
   expect(find.text(note), findsOneWidget);
   semantics.dispose();
+
+  // The editing flow, which with a library also checks the map edits were
+  // autosaved into the entry.
+  await exerciseEditing(tester);
   return note;
 }
 
@@ -811,4 +834,307 @@ Future<void> _backToLanding(WidgetTester tester,
   await tester.pumpAndSettle();
   await _tapLabel(tester, 'More actions');
   await _tap(tester, find.byKey(MoreMenu.allDungeonsKey));
+}
+
+// ---------------------------------------------------------------------------
+// Floors and hand editing (Main-Floors / Phone-Edit), from either layout.
+
+/// Drags a mouse from [from] to [to] in a few steps, then settles.
+Future<void> _mouseDrag(WidgetTester tester, Offset from, Offset to) async {
+  final g = await tester.startGesture(from, kind: PointerDeviceKind.mouse);
+  for (var i = 1; i <= 6; i++) {
+    await g.moveTo(Offset.lerp(from, to, i / 6)!);
+    await tester.pump();
+  }
+  await g.up();
+  await tester.pumpAndSettle();
+}
+
+/// Drags one finger from [from] to [to] in a few steps, then settles.
+Future<void> _fingerDrag(WidgetTester tester, Offset from, Offset to) async {
+  final g = await tester.startGesture(from);
+  for (var i = 1; i <= 6; i++) {
+    await g.moveTo(Offset.lerp(from, to, i / 6)!);
+    await tester.pump();
+  }
+  await g.up();
+  await tester.pumpAndSettle();
+}
+
+/// The point at ([x], [y]) in cells (0.5 is a cell's centre) on the desktop
+/// map, in global coordinates. Fails unless a press there reaches the map
+/// editor: the well clips a map bigger than itself (at 1280x720 the right
+/// columns of a 25-wide grid are scrolled out of view), and a press on a
+/// hidden square would land on whatever is beside the well. Use
+/// [_revealDeskCells] first.
+Offset _deskPoint(WidgetTester tester, double x, double y) {
+  final f = find.byKey(MapPane.mapKey);
+  final cell = tester.widget<DungeonMap>(f).cellSize;
+  final p = tester.getTopLeft(f) +
+      Offset(DungeonMap.gutterLeft + x * cell, DungeonMap.gutterTop + y * cell);
+  final hit = HitTestResult();
+  tester.binding.hitTestInView(hit, p, tester.view.viewId);
+  final editor = tester.renderObject(find.byKey(MapPane.editorKey));
+  expect(hit.path.any((e) => e.target == editor), isTrue,
+      reason: 'square ($x, $y) of the map is not visible at $p');
+  return p;
+}
+
+/// Scrolls the desktop map's well (and anything around it) so that the
+/// squares of [r], plus a square of margin where the grid has one, are on
+/// screen, then settles.
+Future<void> _revealDeskCells(WidgetTester tester, GridRect r) async {
+  final f = find.byKey(MapPane.mapKey);
+  final cell = tester.widget<DungeonMap>(f).cellSize;
+  tester.renderObject(f).showOnScreen(
+        rect: Rect.fromLTWH(
+          DungeonMap.gutterLeft + (r.x - 1) * cell,
+          DungeonMap.gutterTop + (r.y - 1) * cell,
+          (r.width + 2) * cell,
+          (r.height + 2) * cell,
+        ),
+      );
+  await tester.pumpAndSettle();
+}
+
+/// The centre of cell ([x], [y]) of the phone map, in global coordinates
+/// (through the viewer's zoom).
+Offset _phoneCell(WidgetTester tester, int x, int y) {
+  final f = find.byKey(PhoneMapScreen.dungeonMapKey);
+  final map = tester.widget<DungeonMap>(f);
+  final box = tester.renderObject<RenderBox>(f);
+  final gutter = map.showCoordinates
+      ? const Offset(DungeonMap.gutterLeft, DungeonMap.gutterTop)
+      : Offset.zero;
+  return box.localToGlobal(
+      gutter + Offset((x + 0.5) * map.cellSize, (y + 0.5) * map.cellSize));
+}
+
+/// A neighbour of [r] just outside its wall that is on the grid of [l] and
+/// not inside a room: (outside square, the room square beside it).
+(GridPoint, GridPoint) _outsideWall(DungeonLayout l, GridRect r) {
+  final midX = r.x + r.width ~/ 2;
+  final midY = r.y + r.height ~/ 2;
+  for (final (out, inside) in [
+    (GridPoint(r.right, midY), GridPoint(r.right - 1, midY)),
+    (GridPoint(r.x - 1, midY), GridPoint(r.x, midY)),
+    (GridPoint(midX, r.bottom), GridPoint(midX, r.bottom - 1)),
+    (GridPoint(midX, r.y - 1), GridPoint(midX, r.y)),
+  ]) {
+    if (out.x >= 0 &&
+        out.y >= 0 &&
+        out.x < l.width &&
+        out.y < l.height &&
+        l.roomAt(out.x, out.y) == null) {
+      return (out, inside);
+    }
+  }
+  fail('no square outside room $r');
+}
+
+/// Desktop editing: Floors 2 (floor tabs, "2 floors"), Floor 2 and back,
+/// Draw room dragged over a free 3×3 (a new room, selected, one undo
+/// step), the top bar's Undo and Redo, a corridor square by its wall (C)
+/// and a door on that wall (D), Export > Copy share code (a DELVE2 code),
+/// and, when the app has a library, the landing and back: the room and its
+/// door were autosaved.
+Future<void> exerciseDesktopEditing(WidgetTester tester) async {
+  final semantics = tester.ensureSemantics();
+  expect(_editor, findsOneWidget);
+  final session = _session(tester);
+  expect(session.dungeon.floors, hasLength(1));
+
+  // Floors 2: the floor tabs appear and the summary counts the floors.
+  await _tapLabel(tester, 'More floors');
+  expect(session.params.floors, 2);
+  expect(session.dungeon.floors, hasLength(2));
+  final tabs = find.byKey(MapPane.floorTabsKey);
+  expect(tabs, findsOneWidget);
+  expect(_meta(tester), contains('2 floors'));
+  Finder tab(String label) =>
+      find.descendant(of: tabs, matching: find.text(label));
+  await _tap(tester, tab('Floor 2'));
+  expect(session.floorIndex, 1);
+  await _tap(tester, tab('Floor 1'));
+  expect(session.floorIndex, 0);
+
+  // Draw room: a drag over free squares adds a room, selected, in one step.
+  await _tapLabel(tester, DelveTool.drawRoom.label);
+  expect(session.tool, DelveTool.drawRoom);
+  await _show(tester, find.byKey(MapPane.mapKey));
+  // The seed is random, so the free squares can be anywhere, including
+  // columns the well has scrolled out of view: scroll them in.
+  final spot = firstFreeRect(session.dungeon.layout, 3, 3)!;
+  await _revealDeskCells(tester, spot);
+  final rooms = session.dungeon.totalRooms;
+  await _mouseDrag(tester, _deskPoint(tester, spot.x + 0.5, spot.y + 0.5),
+      _deskPoint(tester, spot.right - 0.5, spot.bottom - 0.5));
+  expect(session.dungeon.totalRooms, rooms + 1);
+  final added = session.dungeon.layout.roomAt(spot.x + 1, spot.y + 1)!;
+  expect(added.rect, spot);
+  expect(session.selectedRoom, added.number);
+  expect(session.custom, isTrue);
+
+  // Undo takes it away in one step; Redo puts it back. The top bar's
+  // buttons, not Ctrl+Z / Ctrl+Shift+Z: on a real Linux window the
+  // embedder re-syncs modifier state from any real input event, which can
+  // drop a simulated Shift mid-chord (the shortcuts themselves are covered
+  // in desktop_flow_test and keyboard_test).
+  await _tap(tester, find.byTooltip('Undo'));
+  expect(session.dungeon.totalRooms, rooms);
+  expect(session.dungeon.layout.roomAt(spot.x + 1, spot.y + 1), isNull);
+  expect(session.custom, isFalse);
+  await _tap(tester, find.byTooltip('Redo'));
+  expect(session.dungeon.totalRooms, rooms + 1);
+  expect(session.dungeon.layout.roomAt(spot.x + 1, spot.y + 1)?.rect, spot);
+
+  // A corridor square outside one wall (C, the map has focus), then a
+  // door in that wall (D).
+  final (out, inside) = _outsideWall(session.dungeon.layout, spot);
+  await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+  await tester.pumpAndSettle();
+  expect(session.tool, DelveTool.drawCorridor);
+  await _revealDeskCells(tester, spot);
+  await tester.tapAt(_deskPoint(tester, out.x + 0.5, out.y + 0.5));
+  await tester.pumpAndSettle();
+  expect(
+      session.dungeon.layout.cellAt(out.x, out.y), DungeonLayout.corridorCell);
+  await tester.sendKeyEvent(LogicalKeyboardKey.keyD);
+  await tester.pumpAndSettle();
+  expect(session.tool, DelveTool.placeDoor);
+  // Inside the room square, a third of a square towards the wall.
+  final toWall = Offset((out.x - inside.x) / 3, (out.y - inside.y) / 3);
+  await tester.tapAt(_deskPoint(
+      tester, inside.x + 0.5 + toWall.dx, inside.y + 0.5 + toWall.dy));
+  await tester.pumpAndSettle();
+  final edge = GridEdge.between(inside, out);
+  expect(session.dungeon.layout.openings[edge.key]?.type, DoorType.door);
+
+  // Export > Copy share code: an edited map travels in a DELVE2 code.
+  final clip = FakeClipboard.install(tester);
+  await _tap(tester, find.text('Export'));
+  await tester.tap(find.byKey(ExportMenu.copyKey));
+  await tester.pumpAndSettle();
+  expect(clip.text, startsWith('DELVE2.'));
+
+  // With a library: the landing and back into the entry, which kept the
+  // room, its door and both floors.
+  final library = DungeonLibraryScope.read(tester.element(_editor));
+  if (library != null) {
+    final id = library.openId!;
+    await _tap(tester, find.byKey(const ValueKey('nav-tab-current')));
+    expect(find.byType(LandingScreen), findsOneWidget);
+    final card = find.byKey(DungeonCard.openKey(id));
+    await _tap(tester, card);
+    expect(_editor, findsOneWidget);
+    final d = _session(tester).dungeon;
+    expect(d.floors, hasLength(2));
+    expect(d.layout.roomAt(spot.x + 1, spot.y + 1)?.rect, spot);
+    expect(d.layout.openings[edge.key]?.type, DoorType.door);
+  }
+
+  expect(tester.takeException(), isNull);
+  semantics.dispose();
+}
+
+/// Phone editing: Floors 2 on the form and Generate; the floor chip's
+/// Floors sheet switches floor; Draw room in the dock and a one-finger
+/// drag adds a room; Done returns to Select; tapping the room opens it
+/// with Edit room; Delete room; then system back closes the room, leaves
+/// Draw room and pops to the form, in that order, and Close returns.
+Future<void> exercisePhoneEditing(WidgetTester tester) async {
+  final semantics = tester.ensureSemantics();
+  final session = _phoneSession(tester);
+  expect(_phoneMap, findsOneWidget);
+  final open = find.byTooltip('Back to map');
+  if (open.evaluate().isNotEmpty) {
+    await tester.tap(open);
+    await tester.pumpAndSettle();
+  }
+
+  // Floors 2 on the form, then Generate.
+  await tester.tap(find.bySemanticsLabel('Back to settings'));
+  await tester.pumpAndSettle();
+  await _tapInForm(tester, find.bySemanticsLabel('More floors'));
+  await tester.tap(find.byKey(const ValueKey('generate-dungeon')));
+  await tester.pumpAndSettle();
+  expect(_phoneMap, findsOneWidget);
+  expect(session.dungeon.floors, hasLength(2));
+
+  // The floor chip opens the Floors sheet, whose row switches floor.
+  final chip = find.byKey(PhoneMapScreen.floorChipKey);
+  expect(find.text('Floor 1 of 2'), findsOneWidget);
+  await tester.tap(chip);
+  await tester.pumpAndSettle();
+  expect(find.byType(FloorSheet), findsOneWidget);
+  await tester.tap(find.byKey(FloorSheet.rowKey(1)));
+  await tester.pumpAndSettle();
+  expect(find.byType(FloorSheet), findsNothing);
+  expect(session.floorIndex, 1);
+  expect(find.text('Floor 2 of 2'), findsOneWidget);
+
+  // Draw room in the dock; one finger draws it, and it opens.
+  await tester.tap(find.bySemanticsLabel(DelveTool.drawRoom.label));
+  await tester.pumpAndSettle();
+  expect(session.tool, DelveTool.drawRoom);
+  expect(find.byKey(PhoneMapScreen.editBarKey), findsOneWidget);
+  final floor = session.dungeon.floors[1];
+  final spot = firstFreeRect(floor, 3, 3)!;
+  final rooms = session.dungeon.totalRooms;
+  await _fingerDrag(tester, _phoneCell(tester, spot.x, spot.y),
+      _phoneCell(tester, spot.right - 1, spot.bottom - 1));
+  expect(session.dungeon.totalRooms, rooms + 1);
+  final added = session.dungeon.floors[1].roomAt(spot.x + 1, spot.y + 1)!;
+  expect(added.rect, spot);
+  expect(session.selectedRoom, added.number);
+  await tester.tap(find.bySemanticsLabel('Close room').last);
+  await tester.pumpAndSettle();
+  expect(session.selectedRoom, isNull);
+
+  // Done goes back to Select.
+  await tester.tap(find.byKey(PhoneMapScreen.doneKey));
+  await tester.pumpAndSettle();
+  expect(session.tool, DelveTool.select);
+  expect(find.byKey(PhoneMapScreen.editBarKey), findsNothing);
+
+  // A tap on the new room opens it with its Edit room section; Delete room
+  // takes it away.
+  await tester.tapAt(_phoneCell(tester, spot.x + 1, spot.y + 1));
+  await tester.pumpAndSettle();
+  expect(session.selectedRoom, added.number);
+  expect(find.byKey(PhoneRoomEditSection.sectionKey), findsOneWidget);
+  final delete = find.byKey(PhoneRoomEditSection.deleteKey);
+  await tester.ensureVisible(delete);
+  await tester.pumpAndSettle();
+  await tester.tap(delete);
+  await tester.pumpAndSettle();
+  expect(session.dungeon.roomByNumber(added.number), isNull);
+  expect(session.dungeon.totalRooms, rooms);
+  expect(session.selectedRoom, isNull);
+
+  // Back: the open room first, then the drawing tool, then the map.
+  await tester.tap(find.bySemanticsLabel(DelveTool.drawRoom.label));
+  await tester.pumpAndSettle();
+  final roomNode =
+      find.semantics.byLabel(RegExp(r'^Room \d+, ')).evaluate().first;
+  tester.semantics.tap(find.semantics.byLabel(roomNode.label));
+  await tester.pumpAndSettle();
+  expect(session.selectedRoom, isNotNull);
+  expect(session.tool, DelveTool.drawRoom);
+  await _systemBack(tester);
+  expect(session.selection, isNull);
+  expect(session.tool, DelveTool.drawRoom);
+  expect(_phoneMap, findsOneWidget);
+  await _systemBack(tester);
+  expect(session.tool, DelveTool.select);
+  expect(_phoneMap, findsOneWidget);
+  await _systemBack(tester);
+  expect(_phoneMap, findsNothing);
+  expect(_phoneBody, findsOneWidget);
+  await tester.tap(find.bySemanticsLabel('Close'));
+  await tester.pumpAndSettle();
+  expect(_phoneMap, findsOneWidget);
+
+  expect(tester.takeException(), isNull);
+  semantics.dispose();
 }

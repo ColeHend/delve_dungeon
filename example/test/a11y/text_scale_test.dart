@@ -1,3 +1,4 @@
+import 'package:delve_dungeon/delve_dungeon.dart';
 import 'package:delve_dungeon_example/app/saved_dungeon.dart';
 import 'package:delve_dungeon_example/app/session.dart';
 import 'package:delve_dungeon_example/app/share_actions.dart';
@@ -20,6 +21,10 @@ import 'a11y_support.dart';
 // line. An ellipsis on a label that hits its line limit is allowed.
 
 const _phones = [Size(390, 844), Size(360, 640), Size(844, 390)];
+
+// The phone map's edit UI is also checked at 640 x 360, where the
+// landscape dock wraps 4 + 3.
+const _editPhones = [..._phones, Size(640, 360)];
 const _desktops = [Size(1280, 800), Size(1024, 768)];
 
 String _describe(RenderObject r) {
@@ -176,6 +181,33 @@ void main() {
   for (final scale in const [1.3, 2.0]) {
     final clips = scale == 1.3;
 
+    for (final size in _editPhones) {
+      final at = '${_name(size)} @$scale';
+
+      testWidgets('phone map editing $at', (tester) async {
+        _scale(tester, scale);
+        final session = DungeonSession(started: true);
+        session.apply(session.params.copyWith(floors: 2));
+        await pumpDelve(tester, size: size, session: session);
+        for (final tool in [DelveTool.drawRoom, DelveTool.placeStairs]) {
+          session.setTool(tool);
+          await tester.pumpAndSettle();
+          await _check(tester, tool.label, clips: clips);
+        }
+        session.setTool(DelveTool.select);
+        final o = session.dungeon.layout.openings.values.first;
+        session.select(OpeningSelection(0, GridEdge(o.x, o.y, o.vertical)));
+        await tester.pumpAndSettle();
+        await _check(tester, 'door bar', clips: clips);
+        session.select(const StairsSelection(0, StairsDirection.down));
+        await tester.pumpAndSettle();
+        await _check(tester, 'stairs bar', clips: clips);
+        session.selectRoom(1);
+        await tester.pumpAndSettle();
+        await _check(tester, 'room 1 with Edit room', clips: clips);
+      });
+    }
+
     for (final size in _phones) {
       final at = '${_name(size)} @$scale';
 
@@ -206,7 +238,7 @@ void main() {
         _scale(tester, scale);
         final session = await pumpDelve(tester, size: size);
         await _check(tester, 'map', clips: clips);
-        for (final n in [1, session.dungeon.layout.endingRoom.number]) {
+        for (final n in [1, session.dungeon.layout.endingRoom!.number]) {
           session.selectRoom(n);
           await tester.pumpAndSettle();
           await _check(tester, 'room $n', clips: clips);
@@ -262,7 +294,7 @@ void main() {
         final session = await pumpDelve(tester, size: size);
         expect(find.byType(EditorScreen), findsOneWidget);
         await _check(tester, 'editor, Loot tab', clips: clips);
-        session.selectRoom(session.dungeon.layout.endingRoom.number,
+        session.selectRoom(session.dungeon.layout.endingRoom!.number,
             openRoomsTab: true);
         await tester.pumpAndSettle();
         await _check(tester, 'editor, Rooms tab', clips: clips);

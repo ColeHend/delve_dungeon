@@ -104,6 +104,8 @@ class PhoneMapViewport extends StatelessWidget {
     this.maxScale = 3,
     this.rimColor,
     this.controller,
+    this.panEnabled = true,
+    this.scaleEnabled = true,
   });
 
   /// Width and height of the box.
@@ -122,6 +124,14 @@ class PhoneMapViewport extends StatelessWidget {
 
   /// Lets the caller read or reset the zoom.
   final TransformationController? controller;
+
+  /// Whether one finger pans the zoomed map. A host with a map editor's
+  /// drawing tool turns this and [scaleEnabled] off: the editor then
+  /// handles two-finger pan and zoom itself (`DungeonMapEditor`).
+  final bool panEnabled;
+
+  /// Whether pinching zooms.
+  final bool scaleEnabled;
 
   @override
   Widget build(BuildContext context) {
@@ -142,6 +152,8 @@ class PhoneMapViewport extends StatelessWidget {
         child: ClipRect(
           child: InteractiveViewer(
             transformationController: controller,
+            panEnabled: panEnabled,
+            scaleEnabled: scaleEnabled,
             minScale: 1,
             maxScale: maxScale,
             child: Center(child: child),

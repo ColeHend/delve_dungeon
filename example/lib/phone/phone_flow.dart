@@ -1,5 +1,7 @@
+import 'package:delve_dungeon/delve_dungeon.dart';
 import 'package:flutter/material.dart';
 
+import '../app/library.dart';
 import '../app/session.dart';
 import '../rules/house_rules_screen.dart';
 import 'map_screen.dart';
@@ -59,6 +61,23 @@ class _PhoneFlowState extends State<PhoneFlow> {
     setState(() => _showMap = show);
   }
 
+  // "Start with a blank map": a new entry on an empty grid with the
+  // form's grid and floors (or, without a library, the session itself),
+  // and a fresh seed, so its generated name is its own.
+  void _startBlank(DungeonParams draft) {
+    final session = DungeonScope.read(context);
+    final library = DungeonLibraryScope.read(context);
+    final params =
+        draft.copyWith(seed: DungeonGenerator.randomSeed(), lootNonce: 0);
+    if (library != null) {
+      library.startBlank(session,
+          params: params, rules: session.rules, palette: session.palette);
+    } else {
+      session.startBlank(params);
+    }
+    _setShowMap(true);
+  }
+
   @override
   Widget build(BuildContext context) {
     final session = DungeonScope.of(context);
@@ -87,6 +106,14 @@ class _PhoneFlowState extends State<PhoneFlow> {
                 session.generate(draft);
                 _setShowMap(true);
               },
+              // On an existing dungeon Generate still makes a new map; on
+              // a custom one it says so.
+              generateLabel: session.started && session.custom
+                  ? NewDungeonScreen.newMapLabel
+                  : NewDungeonScreen.defaultGenerateLabel,
+              // Only a form that creates a new dungeon (first run, the
+              // landing's New dungeon) offers a blank start.
+              onStartBlank: session.started ? null : _startBlank,
             ),
           ),
           if (_showMap)

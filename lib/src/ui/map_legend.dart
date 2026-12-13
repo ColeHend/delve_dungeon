@@ -4,13 +4,17 @@ import '../core/models.dart';
 import 'delve_theme.dart';
 import 'map_glyphs.dart';
 
-/// The six marks a [MapLegend] explains, in the artboard's order.
+/// The marks a [MapLegend] can explain. A one-floor map shows the six of
+/// [MapLegend.defaultEntries]; deeper floors swap "Stairs in" for "Stairs
+/// up" and add "Stairs down" ([MapLegend.entriesFor]).
 enum MapLegendEntry {
   door('Door'),
   locked('Locked'),
   secretDoor('Secret door'),
   trap('Trap'),
   stairs('Stairs in'),
+  stairsUp('Stairs up'),
+  stairsDown('Stairs down'),
   loot('Loot, colored by rarity');
 
   const MapLegendEntry(this.label);
@@ -19,18 +23,50 @@ enum MapLegendEntry {
   final String label;
 }
 
-/// The key under the desktop map (Main.dc.html, after the map well): six
-/// 26x18 paper swatches drawn with [MapGlyphs] and their labels, then the
-/// DM-only note.
+/// The key under the desktop map (Main.dc.html, after the map well): 26x18
+/// paper swatches drawn with [MapGlyphs] and their labels, then the DM-only
+/// note.
 class MapLegend extends StatelessWidget {
   /// Creates the legend in [palette]'s paper and wall colours
-  /// (Main.dc.html).
+  /// (Main.dc.html). For a floor of a multi-floor dungeon pass
+  /// [entriesFor] as [entries] (Floors-Details.dc.html).
   const MapLegend({
     super.key,
     this.palette = MapPalette.classicBlue,
     this.showDmNote = true,
     this.trailing = const [],
+    this.entries = defaultEntries,
   });
+
+  /// The six marks of a one-floor map, in the artboard's order.
+  static const defaultEntries = [
+    MapLegendEntry.door,
+    MapLegendEntry.locked,
+    MapLegendEntry.secretDoor,
+    MapLegendEntry.trap,
+    MapLegendEntry.stairs,
+    MapLegendEntry.loot,
+  ];
+
+  /// The marks for floor [floorIndex] of [floorCount] showing [layout]:
+  /// [defaultEntries] for one floor; otherwise the floor's way in ("Stairs
+  /// in" on the top floor, "Stairs up" below it) in place of the stairs,
+  /// followed by "Stairs down" when [layout] has stairs down.
+  static List<MapLegendEntry> entriesFor(DungeonLayout layout,
+      {int floorIndex = 0, int floorCount = 1}) {
+    if (floorCount <= 1) return defaultEntries;
+    return [
+      for (final e in defaultEntries)
+        if (e == MapLegendEntry.stairs) ...[
+          floorIndex == 0 ? MapLegendEntry.stairs : MapLegendEntry.stairsUp,
+          if (layout.stairsDown != null) MapLegendEntry.stairsDown,
+        ] else
+          e,
+    ];
+  }
+
+  /// The marks shown, in order.
+  final List<MapLegendEntry> entries;
 
   /// Paper and wall colours of the swatches.
   final MapPalette palette;
@@ -55,7 +91,7 @@ class MapLegend extends StatelessWidget {
       runSpacing: 8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        for (final entry in MapLegendEntry.values)
+        for (final entry in entries)
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -109,6 +145,12 @@ class MapLegendSwatchPainter extends CustomPainter {
         MapGlyphs.trap(canvas, c, 12, fontSize: 8);
       case MapLegendEntry.stairs:
         MapGlyphs.stairs(
+            canvas, Rect.fromCenter(center: c, width: 12, height: 12), palette);
+      case MapLegendEntry.stairsUp:
+        MapGlyphs.stairsUp(
+            canvas, Rect.fromCenter(center: c, width: 12, height: 12), palette);
+      case MapLegendEntry.stairsDown:
+        MapGlyphs.stairsDown(
             canvas, Rect.fromCenter(center: c, width: 12, height: 12), palette);
       case MapLegendEntry.loot:
         MapGlyphs.lootGem(canvas, c, 8, Rarity.uncommon.color, palette);

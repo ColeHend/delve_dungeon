@@ -17,10 +17,12 @@ class DungeonSummary {
   DungeonSummary(SavedDungeon entry, Dungeon dungeon, DateTime now)
       : name = entry.displayName,
         meta = '${entry.params.size.label} · '
-            '${dungeon.layout.placedRooms} rooms · CR ${entry.params.cr}',
+            '${dungeon.floors.length > 1 ? '${dungeon.floors.length} floors · ' : ''}'
+            '${dungeon.totalRooms} rooms · CR ${entry.params.cr}',
         metaSpoken = '${entry.params.size.label}, '
-            '${dungeon.layout.placedRooms} '
-            '${dungeon.layout.placedRooms == 1 ? 'room' : 'rooms'}, '
+            '${dungeon.floors.length > 1 ? '${dungeon.floors.length} floors, ' : ''}'
+            '${dungeon.totalRooms} '
+            '${dungeon.totalRooms == 1 ? 'room' : 'rooms'}, '
             'CR ${entry.params.cr}',
         edited = 'Edited ${timeAgo(entry.updated, now)}',
         editedSpoken = 'edited ${timeAgoSpoken(entry.updated, now)}';
@@ -29,7 +31,8 @@ class DungeonSummary {
   final String name;
 
   /// "Large · 8 rooms · CR 6": the size, the rooms the map placed and the
-  /// challenge rating.
+  /// challenge rating. Several floors add their count and total every
+  /// floor's rooms: "Large · 3 floors · 24 rooms · CR 6".
   final String meta;
 
   /// [meta] as a screen reader should say it: "Large, 8 rooms, CR 6" (a

@@ -17,6 +17,10 @@ void delveAnnounce(BuildContext context, String message) {
 /// Announces [message] ([delveAnnounce]) each time it changes after the
 /// first build, then shows [child] unchanged.
 ///
+/// Nothing is read while [child] is out of sight: a route covered by
+/// another keeps building with its tickers off ([TickerMode]), and a hidden
+/// form's "Floors 3" would repeat what the screen on top already said.
+///
 /// Wrap the control whose result should be read out: "Rooms 6" after More
 /// rooms, "Zoom 125%" after Zoom in, "Room 8, Boss lair" when a room opens.
 class DelveAnnounceOnChange extends StatefulWidget {
@@ -40,7 +44,9 @@ class _DelveAnnounceOnChangeState extends State<DelveAnnounceOnChange> {
   void didUpdateWidget(DelveAnnounceOnChange old) {
     super.didUpdateWidget(old);
     final m = widget.message;
-    if (m != null && m != old.message) delveAnnounce(context, m);
+    if (m != null && m != old.message && TickerMode.of(context)) {
+      delveAnnounce(context, m);
+    }
   }
 
   @override

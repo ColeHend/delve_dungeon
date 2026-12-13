@@ -12,10 +12,17 @@ import 'dungeon_map.dart';
 ///
 /// Paints [DungeonMapPainter] with no coordinates, no drop shadow and no
 /// selection unless [selectedRoom] is given. [loot] pins items in the DM
-/// [view]; [showBossMarker] draws the skull on the ending room (DM view,
-/// cells of 14 px or more), so pass `DungeonParams.showsBossMarker`.
+/// [view]; [showBossMarker] draws the skull in the boss's room (DM view,
+/// cells of 14 px or more), so pass `DungeonParams.showsBossMarker`, and
+/// [bossRoomNumber] says which room that is (see
+/// [DungeonMap.bossRoomNumber]; pass `Dungeon.finalRoom`'s number).
 /// [roomLabel] is accepted for symmetry with [DungeonMap]; a PNG carries no
 /// semantics, so it does not change the pixels.
+///
+/// [floorIndex] picks the stairs glyphs as [DungeonMap] does: "Stairs in"
+/// on floor 0, "Stairs up" deeper, plus "Stairs down" wherever the layout
+/// has them. [floorCount] is accepted for symmetry with [DungeonMap] (it
+/// only changes that widget's semantic label).
 ///
 /// The image is exactly `layout.width * cellSize * pixelRatio` by
 /// `layout.height * cellSize * pixelRatio` pixels (rounded), for example
@@ -33,10 +40,13 @@ Future<Uint8List> renderDungeonMapPng({
   required MapView view,
   LootResult? loot,
   bool showBossMarker = true,
+  int? bossRoomNumber,
   int? selectedRoom,
   double cellSize = 24,
   double pixelRatio = 2,
   String Function(Room)? roomLabel,
+  int floorIndex = 0,
+  int floorCount = 1,
 }) async {
   if (!(cellSize > 0)) {
     throw ArgumentError.value(cellSize, 'cellSize', 'must be positive');
@@ -61,7 +71,9 @@ Future<Uint8List> renderDungeonMapPng({
     selectedRoom: selectedRoom,
     loot: loot?.items ?? const [],
     showBossMarker: showBossMarker,
+    bossRoomNumber: bossRoomNumber,
     roomLabel: roomLabel,
+    floorIndex: floorIndex,
   ).paint(canvas, size);
   final picture = recorder.endRecording();
 

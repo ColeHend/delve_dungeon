@@ -7,7 +7,9 @@ import 'package:google_fonts/google_fonts.dart';
 import '../app/exporter.dart';
 import '../app/session.dart';
 import '../app/share_actions.dart';
+import '../desktop/editor_focus.dart';
 import '../rules/house_rules_screen.dart';
+import 'grid_sheet.dart';
 
 /// Label of the More menu's map image row: "Share map image" where the
 /// image goes to the share sheet (Android, iOS), else "Save map PNG".
@@ -18,10 +20,12 @@ String mapImageRowLabel() => PlatformMapExporter.sharesOn(defaultTargetPlatform)
 
 /// Opens the phone map's "More actions" menu (the header's ⋯ button in
 /// Phone-Map.dc.html): a small sheet with Copy seed, Copy / Paste share
-/// code, Share map image (Save map PNG off Android and iOS), Map style,
-/// Show coordinates and House rules (which opens the House rules page,
-/// [openHouseRules]), then, with [onAllDungeons] (the landing's dungeon
-/// route), "All dungeons" (Phone-Ways-Back.dc.html).
+/// code, Share map image (Save map PNG off Android and iOS) of the floor on
+/// screen, and "All floors" with several floors, Grid size… (a custom map:
+/// the Grid size sheet in apply mode, [showGridApplySheet]), Renumber
+/// rooms, Map style, Show coordinates and House rules (which opens the
+/// House rules page, [openHouseRules]), then, with [onAllDungeons] (the
+/// landing's dungeon route), "All dungeons" (Phone-Ways-Back.dc.html).
 ///
 /// The share-code, image and All dungeons rows close the sheet first, then
 /// run their action (app/share_actions.dart) against [context], which
@@ -49,6 +53,20 @@ Future<void> showMoreMenu(BuildContext context, {VoidCallback? onAllDungeons}) {
       onCopyShareCode: () => copyShareCode(context, session),
       onPasteShareCode: () => pasteShareCodeInDungeon(context, session),
       onSaveMapImage: () => saveMapPng(context, session, exporter),
+      onSaveAllFloors: session.dungeon.floors.length > 1
+          ? () => saveAllFloorsPng(context, session, exporter)
+          : null,
+      onGridSize:
+          session.custom ? () => showGridApplySheet(context, session) : null,
+      // Rooms without a drag (as desktop's Add room); DM view only.
+      onAddRoom: session.view == MapView.dm
+          ? () => addFreeRoom(context, session)
+          : null,
+      // A map edit, so DM view only, and only with rooms to number (as
+      // on desktop).
+      onRenumber: session.view == MapView.dm && session.dungeon.totalRooms > 0
+          ? () => runEdit(context, session, const Renumber())
+          : null,
       onHouseRules: () => openHouseRules(context),
       onAllDungeons: onAllDungeons,
     ),
@@ -75,6 +93,10 @@ class MoreMenu extends StatelessWidget {
     this.onCopyShareCode,
     this.onPasteShareCode,
     this.onSaveMapImage,
+    this.onSaveAllFloors,
+    this.onGridSize,
+    this.onAddRoom,
+    this.onRenumber,
     this.onHouseRules,
     this.onAllDungeons,
   });
@@ -94,6 +116,18 @@ class MoreMenu extends StatelessWidget {
   /// "Share map image" / "Save map PNG" ([mapImageRowLabel]).
   final VoidCallback? onSaveMapImage;
 
+  /// "All floors": every floor in one image.
+  final VoidCallback? onSaveAllFloors;
+
+  /// "Grid size…" (a custom map).
+  final VoidCallback? onGridSize;
+
+  /// "Add room": a 3 × 3 room at the first free spot, without a drag.
+  final VoidCallback? onAddRoom;
+
+  /// "Renumber rooms".
+  final VoidCallback? onRenumber;
+
   /// "House rules".
   final VoidCallback? onHouseRules;
 
@@ -102,6 +136,18 @@ class MoreMenu extends StatelessWidget {
 
   /// Key of the "All dungeons" row.
   static const allDungeonsKey = ValueKey('more-all-dungeons');
+
+  /// Key of the "All floors" image row.
+  static const allFloorsKey = ValueKey('more-save-all-floors');
+
+  /// Key of the "Grid size…" row.
+  static const gridSizeKey = ValueKey('more-grid-size');
+
+  /// Key of the "Add room" row.
+  static const addRoomKey = ValueKey('more-add-room');
+
+  /// Key of the "Renumber rooms" row.
+  static const renumberKey = ValueKey('more-renumber');
 
   /// Closes the sheet, then runs [action].
   Future<void> _closeThen(BuildContext context, VoidCallback action) async {
@@ -128,6 +174,8 @@ class MoreMenu extends StatelessWidget {
         listenable: session,
         builder: (context, _) {
           final seed = formatSeed(session.params.seed);
+          final floors = session.dungeon.floors.length;
+          final floor = session.floorIndex.clamp(0, floors - 1) + 1;
           // Scrolls when a landscape phone is too short for every row.
           return SingleChildScrollView(
               child: Column(
@@ -161,7 +209,47 @@ class MoreMenu extends StatelessWidget {
                   key: const ValueKey('more-save-map'),
                   leading: const DelveIcon(DelveIcons.export, size: 20),
                   label: mapImageRowLabel(),
+                  semanticLabel:
+                      floors > 1 ? '${mapImageRowLabel()}, floor $floor' : null,
+                  trailing: floors > 1
+                      ? Text('Floor $floor',
+                          style: DelveText.mono(13, color: DelveColors.muted))
+                      : null,
                   onTap: () => _closeThen(context, onSaveMapImage!),
+                ),
+              if (onSaveAllFloors != null)
+                _MenuRow(
+                  key: allFloorsKey,
+                  label: 'All floors',
+                  semanticLabel: '${mapImageRowLabel()}, all floors',
+                  trailing: Text('$floors floors',
+                      style: DelveText.mono(13, color: DelveColors.muted)),
+                  onTap: () => _closeThen(context, onSaveAllFloors!),
+                ),
+              if (onGridSize != null)
+                _MenuRow(
+                  key: gridSizeKey,
+                  label: 'Grid size…',
+                  semanticLabel: 'Grid size',
+                  trailing: Text(
+                      '${session.params.gridWidth} × '
+                      '${session.params.gridHeight}',
+                      style: DelveText.mono(13, color: DelveColors.muted)),
+                  onTap: () => _closeThen(context, onGridSize!),
+                ),
+              if (onAddRoom != null)
+                _MenuRow(
+                  key: addRoomKey,
+                  leading: const DelveIcon(DelveIcons.plus, size: 20),
+                  label: 'Add room',
+                  semanticLabel: floors > 1 ? 'Add room, floor $floor' : null,
+                  onTap: () => _closeThen(context, onAddRoom!),
+                ),
+              if (onRenumber != null)
+                _MenuRow(
+                  key: renumberKey,
+                  label: 'Renumber rooms',
+                  onTap: () => _closeThen(context, onRenumber!),
                 ),
               Semantics(
                 container: true,

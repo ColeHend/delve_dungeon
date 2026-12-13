@@ -123,110 +123,130 @@ void main() {
     expect(r[3].text, 'Large rolls 5–7: 2 Rare, the rest Common');
   });
 
-  test('explanations agree with the generator', () {
-    final rulesSets = <HouseRules>[
-      d,
-      d.withScoreRangeMax(0, 10).withScoreRangeMin(4, 30),
-      d.withCapRowMax(0, 6).withCapRowRarity(2, Rarity.legendary),
-      d.withCapRowRarity(1, null).copyWith(
-          topPrizes: 2,
-          runnerUpMin: 0,
-          runnerUpMax: 3,
-          bossBonus: 5,
-          noCombatBonus: 4,
-          deadEndGoldMultiplier: 3,
-          goldPerCrPerRoom: 40),
-      d
-          .withSizeBand(DungeonSize.small,
-              d.band(DungeonSize.small).copyWith(minItems: 1, maxItems: 1))
-          .withSizeBand(DungeonSize.medium,
-              d.band(DungeonSize.medium).copyWith(minItems: 0, maxItems: 2))
-          .copyWith(topPrizes: 0),
-      d.copyWith(topPrizes: 4, runnerUpMin: 2, runnerUpMax: 2),
-    ];
-    final rng = math.Random(42);
-    final rarityByLabel = {for (final r in Rarity.values) r.label: r};
-    for (var i = 0; i < 300; i++) {
-      final size = DungeonSize.values[rng.nextInt(5)];
-      for (final rules in rulesSets) {
-        expect(rules.validate(), isEmpty);
-        final band = rules.band(size);
-        final params = DungeonParams(
-          cr: 1 + rng.nextInt(30),
-          size: size,
-          rooms: band.minRooms +
-              rng.nextInt(band.stepperMaxRooms - band.minRooms + 1),
-          danger: Danger.values[rng.nextInt(5)],
-          boss: rng.nextBool(),
-          noCombat: rng.nextBool(),
-          deadEnd: rng.nextInt(4) == 0,
-          seed: rng.nextInt(0x7fffffff),
-          lootNonce: rng.nextInt(3),
-        );
-        final loot = DungeonGenerator(rules: rules).previewLoot(params);
-        final steps = explainLoot(rules, params);
-        final why = '${params.toJson()} ${steps.join(' | ')}';
+  for (final floors in [1, 2, 3]) {
+    test(
+        'explanations agree with the generator'
+        '${floors == 1 ? '' : ' ($floors floors)'}', () {
+      final rulesSets = <HouseRules>[
+        d,
+        d.withScoreRangeMax(0, 10).withScoreRangeMin(4, 30),
+        d.withCapRowMax(0, 6).withCapRowRarity(2, Rarity.legendary),
+        d.withCapRowRarity(1, null).copyWith(
+            topPrizes: 2,
+            runnerUpMin: 0,
+            runnerUpMax: 3,
+            bossBonus: 5,
+            noCombatBonus: 4,
+            deadEndGoldMultiplier: 3,
+            goldPerCrPerRoom: 40),
+        d
+            .withSizeBand(DungeonSize.small,
+                d.band(DungeonSize.small).copyWith(minItems: 1, maxItems: 1))
+            .withSizeBand(DungeonSize.medium,
+                d.band(DungeonSize.medium).copyWith(minItems: 0, maxItems: 2))
+            .copyWith(topPrizes: 0),
+        d.copyWith(topPrizes: 4, runnerUpMin: 2, runnerUpMax: 2),
+      ];
+      final rng = math.Random(42);
+      final rarityByLabel = {for (final r in Rarity.values) r.label: r};
+      for (var i = 0; i < 300; i++) {
+        final size = DungeonSize.values[rng.nextInt(5)];
+        for (final rules in rulesSets) {
+          expect(rules.validate(), isEmpty);
+          final band = rules.band(size);
+          final params = DungeonParams(
+            cr: 1 + rng.nextInt(30),
+            size: size,
+            rooms: band.minRooms +
+                rng.nextInt(band.stepperMaxRooms - band.minRooms + 1),
+            danger: Danger.values[rng.nextInt(5)],
+            boss: rng.nextBool(),
+            noCombat: rng.nextBool(),
+            deadEnd: rng.nextInt(4) == 0,
+            seed: rng.nextInt(0x7fffffff),
+            lootNonce: rng.nextInt(3),
+            floors: floors,
+          );
+          final loot = DungeonGenerator(rules: rules).previewLoot(params);
+          final steps = explainLoot(rules, params);
+          final why = '${params.toJson()} ${steps.join(' | ')}';
 
-        expect(strongOf(steps[0]), '${loot.score}', reason: why);
-        expect(strongOf(steps[1]), loot.scoreRarity.label, reason: why);
+          expect(strongOf(steps[0]), '${loot.score}', reason: why);
+          expect(strongOf(steps[1]), loot.scoreRarity.label, reason: why);
 
-        final capText = steps[2].text;
-        if (loot.cap == null) {
-          expect(capText, endsWith('has no cap'), reason: why);
-        } else {
-          expect(capText, contains('allows up to ${loot.cap!.label}, '),
-              reason: why);
-          expect(capText.contains('so capped at'), loot.capped, reason: why);
-        }
+          final capText = steps[2].text;
+          if (loot.cap == null) {
+            expect(capText, endsWith('has no cap'), reason: why);
+          } else {
+            expect(capText, contains('allows up to ${loot.cap!.label}, '),
+                reason: why);
+            expect(capText.contains('so capped at'), loot.capped, reason: why);
+          }
 
-        // Items: the rolled count is in the stated range, and each group
-        // with a stated count matches the items of its rarity.
-        final m = RegExp(r'^(\w+) rolls (\d+)(?:–(\d+))?([:.]) (.*)$')
-            .firstMatch(steps[3].text);
-        expect(m, isNotNull, reason: why);
-        expect(m!.group(1), size.label);
-        final lo = int.parse(m.group(2)!);
-        final hi = int.parse(m.group(3) ?? m.group(2)!);
-        expect(loot.rolledCount, inInclusiveRange(lo, hi), reason: why);
-        var rest = m.group(5)!;
-        if (params.deadEnd) {
-          expect(rest, startsWith('Dead end: no top prize, '), reason: why);
-          rest = rest.substring('Dead end: no top prize, '.length);
-          expect(loot.topPrize, isNull);
-        }
-        final named = <Rarity>{};
-        if (rest != 'nothing' && rest != 'nothing else') {
-          for (final g in rest.split(', ')) {
-            final gm =
-                RegExp(r'^(all|the rest|(\d+)(?:–(\d+))?) (.+)$').firstMatch(g);
-            expect(gm, isNotNull, reason: why);
-            final rarity = rarityByLabel[gm!.group(4)];
-            expect(rarity, isNotNull, reason: why);
-            named.add(rarity!);
-            if (gm.group(2) != null) {
-              final n = loot.items.where((it) => it.rarity == rarity).length;
-              expect(
-                  n,
-                  inInclusiveRange(int.parse(gm.group(2)!),
-                      int.parse(gm.group(3) ?? gm.group(2)!)),
-                  reason: why);
+          // Items: the rolled count is in the stated range, and each group
+          // with a stated count matches the items of its rarity.
+          final m = RegExp(r'^(\w+) rolls (\d+)(?:–(\d+))?'
+                  r'(?: per floor × (\d+) = (\d+)(?:–(\d+))?)?([:.]) (.*)$')
+              .firstMatch(steps[3].text);
+          expect(m, isNotNull, reason: why);
+          expect(m!.group(1), size.label);
+          final oneLo = int.parse(m.group(2)!);
+          final oneHi = int.parse(m.group(3) ?? m.group(2)!);
+          expect(m.group(4), floors == 1 ? isNull : '$floors', reason: why);
+          final lo = floors == 1 ? oneLo : int.parse(m.group(5)!);
+          final hi = floors == 1 ? oneHi : int.parse(m.group(6) ?? m.group(5)!);
+          expect((lo, hi), (oneLo * floors, oneHi * floors), reason: why);
+          expect(loot.rolledCount, inInclusiveRange(lo, hi), reason: why);
+          var rest = m.group(8)!;
+          if (params.deadEnd) {
+            expect(rest, startsWith('Dead end: no top prize, '), reason: why);
+            rest = rest.substring('Dead end: no top prize, '.length);
+            expect(loot.topPrize, isNull);
+          }
+          final named = <Rarity>{};
+          if (rest != 'nothing' && rest != 'nothing else') {
+            for (final g in rest.split(', ')) {
+              final gm = RegExp(r'^(all|the rest|(\d+)(?:–(\d+))?) (.+)$')
+                  .firstMatch(g);
+              expect(gm, isNotNull, reason: why);
+              final rarity = rarityByLabel[gm!.group(4)];
+              expect(rarity, isNotNull, reason: why);
+              named.add(rarity!);
+              if (gm.group(2) != null) {
+                final n = loot.items.where((it) => it.rarity == rarity).length;
+                expect(
+                    n,
+                    inInclusiveRange(int.parse(gm.group(2)!),
+                        int.parse(gm.group(3) ?? gm.group(2)!)),
+                    reason: why);
+              }
             }
           }
-        }
-        for (final item in loot.items) {
-          expect(named, contains(item.rarity), reason: why);
-        }
-        if (!params.deadEnd && loot.topPrize != null) {
-          expect(loot.topPrize!.rarity, loot.topRarity);
-          expect(named, contains(loot.topRarity), reason: why);
-        }
+          for (final item in loot.items) {
+            expect(named, contains(item.rarity), reason: why);
+          }
+          if (!params.deadEnd && loot.topPrize != null) {
+            expect(loot.topPrize!.rarity, loot.topRarity);
+            expect(named, contains(loot.topRarity), reason: why);
+          }
 
-        expect(strongOf(steps[4]), formatGp(loot.gold), reason: why);
-        expect(steps[4].text,
-            startsWith(loot.goldFormula.replaceAll(' rooms', '')),
-            reason: why);
+          expect(strongOf(steps[4]), formatGp(loot.gold), reason: why);
+          expect(steps[4].text,
+              startsWith(loot.goldFormula.replaceAll(' rooms', '')),
+              reason: why);
+        }
       }
-    }
+    });
+  }
+
+  test('several floors count every room and roll per floor', () {
+    const params = DungeonParams(
+        cr: 6, rooms: 8, size: DungeonSize.large, boss: false, floors: 3);
+    final steps = explainLoot(d, params);
+    expect(steps[0].text, 'CR 6 + 24 rooms = 30');
+    expect(
+        steps[3].text, startsWith('Large rolls 5–7 per floor × 3 = 15–21: '));
+    expect(steps[4].text, '6 × 24 × 25 = 3,600 gp');
   });
 
   test('generate agrees when every room fits', () {

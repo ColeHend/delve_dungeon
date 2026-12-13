@@ -283,7 +283,7 @@ void main() {
       await tester.pump();
       await _regenerate(tester, _desktop);
       expect(session.notes, isEmpty);
-      expect(session.notesClearedCount, 1);
+      expect(session.clearedCount, 1);
       expect(_snack, findsNothing);
     });
   });

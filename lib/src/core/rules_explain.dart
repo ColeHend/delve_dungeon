@@ -51,12 +51,17 @@ class ExplainStep {
 /// 5. Gold: 4 × 5 × 25 = **500 gp**
 ///
 /// Every number agrees with [DungeonGenerator.previewLoot] for the same
-/// [params] and rules, which assumes all [DungeonParams.rooms] fit on the
-/// map. Modifiers count as the generator counts them
+/// [params] and rules, which assumes all [DungeonParams.rooms] fit on every
+/// floor. Modifiers count as the generator counts them
 /// ([DungeonParams.bossApplies], [DungeonParams.noCombatApplies]).
+///
+/// With several [DungeonParams.floors] the rooms are counted on every floor
+/// (rooms × floors) and the items read "Large rolls 5–7 per floor × 3 =
+/// 15–21". One floor reads exactly as before.
 List<ExplainStep> explainLoot(HouseRules rules, DungeonParams params) {
   final cr = params.cr;
-  final rooms = params.rooms;
+  final floors = params.floors;
+  final rooms = params.rooms * floors;
   final boss = params.bossApplies;
   final noCombat = params.noCombatApplies;
 
@@ -134,7 +139,7 @@ List<ExplainStep> explainLoot(HouseRules rules, DungeonParams params) {
 
   // 4. Items.
   final itemsStep = ExplainStep('Items', [
-    ExplainPart(_itemsText(rules, params.size, top, params.deadEnd)),
+    ExplainPart(_itemsText(rules, params.size, top, params.deadEnd, floors)),
   ]);
 
   // 5. Gold.
@@ -152,13 +157,19 @@ List<ExplainStep> explainLoot(HouseRules rules, DungeonParams params) {
 /// "Medium rolls 3–5: 1 Uncommon, the rest Common". Walks every count the
 /// size can roll and splits it the way the loot calculator does: top prizes
 /// first, then runner-ups (rolled only when two or more items remain),
-/// then the rest.
-String _itemsText(
-    HouseRules rules, DungeonSize size, Rarity top, bool deadEnd) {
+/// then the rest. With several [floors] the size rolls once per floor:
+/// "Large rolls 5–7 per floor × 3 = 15–21: ...".
+String _itemsText(HouseRules rules, DungeonSize size, Rarity top,
+    bool deadEnd, int floors) {
   final band = rules.band(size);
-  final lo = band.minItems;
-  final hi = math.max(band.minItems, band.maxItems);
-  final rolls = lo == hi ? '$lo' : '$lo–$hi';
+  final oneLo = band.minItems;
+  final oneHi = math.max(band.minItems, band.maxItems);
+  final lo = oneLo * floors;
+  final hi = oneHi * floors;
+  final one = oneLo == oneHi ? '$oneLo' : '$oneLo–$oneHi';
+  final rolls = floors == 1
+      ? one
+      : '$one per floor × $floors = ${lo == hi ? '$lo' : '$lo–$hi'}';
 
   var topsMin = 1 << 30, topsMax = 0;
   var runMin = 1 << 30, runMax = 0;

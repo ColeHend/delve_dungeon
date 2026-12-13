@@ -16,12 +16,18 @@ lib/
     loot_calculator.dart        loot score, rarity cap, item spread, gold
     names.dart                  "Undercroft of the Weeping Bell"
     dungeon_generator.dart      DungeonParams, Dungeon, DungeonGenerator, helpers
-    share_code.dart             "DELVE1." share codes: settings + house rules
+    layout_edit.dart            hand edits: EditOp types, applyEdit, refusals
+    map_check.dart              soft warnings on a map (unreachable rooms, stairs)
+    map_selection.dart          what is selected: a room, door, trap or stairs
+    share_code.dart             share codes: DELVE1 (settings + rules) and
+                                DELVE2 (floors, edited maps)
     rules_explain.dart          the step-by-step loot explanation (Check a dungeon)
   src/ui/
     delve_theme.dart            colors, radii, shadows, type, DelveDensity, ThemeData
     delve_icons.dart            the design's icons as painted paths
     dungeon_map.dart            DungeonMap widget + DungeonMapPainter
+    map_editor.dart             DungeonMapEditor: the tools on the map (mouse, touch)
+    map_hit_test.dart           which square, room, wall, trap or stairs a point hits
     map_glyphs.dart, map_legend.dart, map_frame.dart
                                 glyphs, legend, desktop map well, phone viewport, zoom
     map_image.dart              renderDungeonMapPng (map export)
@@ -54,24 +60,63 @@ two layouts, picked by window size:
   landscape too): New dungeon form with a live loot preview, then the map.
   Tap a room for the Room sheet (purpose, loot, doors, DM notes); tap the
   Loot bar for the Loot sheet. Swipe a sheet down or press Back to close it.
-  The ⋯ menu copies the seed or a share code, shares the map image, switches
-  the map style and coordinates, opens House rules and goes back to All
-  dungeons.
+  The ⋯ menu copies the seed or a share code, shares the map image (this
+  floor or all floors), switches the map style and coordinates, opens House
+  rules and goes back to All dungeons.
 - **Desktop** (840 dp and wider): the editor. Generator panel, map and
   inspector in three columns that scroll on their own from 1280 dp; below
   that, the map and inspector stack to the right of the panel. Changes apply
   live. Undo and redo with Ctrl+Z and Ctrl+Shift+Z (or Ctrl+Y). Export copies
-  a share code or saves the map as a PNG.
+  a share code, saves the map as a PNG, or with several floors saves all
+  floors in one image.
 - **House rules** (top bar tab on desktop, link on the landing screen and the
   phone form): every range, cap, modifier, rarity spread and item pool the
   generator uses, with a Check a dungeon panel that explains the loot step by
   step.
 
+**Floors.** A dungeon has 1 to 5 floors (the Floors stepper in the generator
+panel and on the phone's New dungeon form). Rooms is per floor, so 3 floors × 8 rooms is 24 rooms, and
+room numbers run on from floor to floor. Each floor's stairs down line up
+with the stairs up on the floor below. Switch floors with the floor tabs
+above the desktop map, or on the phone with the floor chip, whose Floors
+sheet also adds a floor below or removes the last one.
+
+**Hand editing.** Every map can be reshaped by hand, or started empty:
+Blank map on the desktop landing screen, "Start with a blank map" on the
+phone's New dungeon form.
+
+- *Desktop:* the tool palette in the top bar, with hotkeys while the map has
+  focus: V Select, R Draw room, C Draw corridor, D Place door, T Place trap,
+  S Place stairs, E Erase. Drag to draw a room or a corridor; with Select,
+  drag a room to move it or its handles to resize it. The inspector's room
+  card has an Edit room section (kind, width and height, column and row,
+  Delete room); arrows nudge the selected room and Shift+arrows resize it.
+  A door, trap or stairs opens its own card (door type, Remove, Go to floor
+  N). The Rooms tab, grouped by floor, has Add room and Renumber rooms. Map
+  check warnings (an unreachable room, no entrance, missing stairs) sit in
+  the generator panel.
+- *Phone:* the tool dock (under the map; beside it in landscape). With a
+  drawing tool, one finger draws and two fingers pan and zoom; the edit bar
+  shows the tool's hint, Undo, Redo and Done. A tapped room's sheet has an
+  Edit room section, and a tapped door, trap or stairs shows a selection
+  bar. The ⋯ menu adds Add room (a 3×3 room without a drag), Renumber
+  rooms and, on an edited map, Grid size (applied when you tap Apply, never
+  cropping the drawing). Back clears a selection first, then returns to
+  Select, then leaves the map.
+
+Editing happens in the DM view: the Players view only selects, and shows
+no traps or secret doors.
+
+Each edit is one undo step, and changing the map's settings later follows
+simple rules: CR and modifiers only touch the loot; Generate, a new seed,
+Rooms or Size make a new generated map (the edits come back with Undo).
+
 **Autosave.** Each dungeon is one saved entry, created as soon as there is something to
 keep (desktop New, Generate on the phone form, a pasted code) and updated as you work, like a document. Saving happens a moment after each
 change, and anything pending is flushed when the app is paused or closed. An
 entry keeps the settings and seed, the house rules it was built
-with, your DM notes, room purposes, the map style and its title (rename it
+with, its floors and every map edit, your DM notes, room purposes, the map
+style and its title (rename it
 from the landing screen; leave it empty for the generated name). Opening an
 entry restores those, even if your rules have changed since. Undo history
 starts fresh each time you open it.
@@ -82,18 +127,32 @@ with, and the page says so. "Generate with these rules" starts a new entry
 rather than changing the open one. Pasting a share code opens it as a new
 entry too; it never overwrites the open dungeon.
 
-**Undo for DM notes.** Making a new map in place (Generate, the dice, or
-changing rooms, size or grid) clears the DM notes and room purposes, since
-they belong to the old rooms. A "DM notes cleared · Undo" snackbar offers them
-back (Ctrl+Z does the same on desktop), restoring the map and the notes.
+**Undo for cleared work.** A change that throws work away says so in a
+snackbar with Undo (Ctrl+Z does the same on desktop), which brings back the
+map and the notes:
+
+- "DM notes cleared": a new map in place (Generate, the dice, or changing
+  rooms, size or grid) clears the notes and room purposes, since they
+  belong to the old rooms;
+- "Map edits cleared" (or "Map edits and DM notes cleared"): a new map in
+  place of a hand-edited one (Generate, the dice, or changing rooms or
+  size; a grid change there resizes the canvas and keeps the edits);
+- "Floor 3 removed": fewer floors took a floor with rooms or notes;
+- "Room 4 and its notes deleted": a deleted room had notes.
+
+**Share codes.** Copy share code gives a `DELVE1.` code for an unedited
+one-floor dungeon (the same code as before floors existed) and a `DELVE2.`
+code for several floors (settings only, about as short) or for an edited
+map, whose longer code carries the map itself ("includes your map edits"). Older versions of the app can't open
+`DELVE2.` codes.
+
+**Screen readers.** Each edit is read out ("Room 9 added", "Door: locked",
+"Corridor drawn, 6 squares"), and a refused one says why.
 
 **Ways back to the list.** From the phone form: the system back button, or Close on a new
 dungeon before Generate (on an existing dungeon's settings form Close goes
 back to the map). From the phone map: More > All dungeons (the back arrow still goes to
 the form). On desktop: the Dungeons tab in the top bar.
-
-The map editing tools are drawn as in the design but only Select works; the
-others are disabled ("Editing coming later").
 
 The app adds three packages to the library's own: `shared_preferences` (the
 map style and house rules defaults, plus each saved dungeon as its own entry
@@ -242,6 +301,11 @@ dungeon = generator.rerollLoot(dungeon);
 // Brand new dungeon:
 dungeon = generator.generate(
     dungeon.params.copyWith(seed: DungeonGenerator.randomSeed(), lootNonce: 0));
+// Several floors (1..5); rooms and size are per floor, numbers run on:
+dungeon = generator.generate(dungeon.params.copyWith(floors: 3));
+dungeon.floors;             // three DungeonLayouts, stairs lined up
+dungeon.finalRoom;          // the ending room on the deepest floor
+dungeon.roomByNumber(12);   // (floor: 1, room: Room(12, ...))
 ```
 
 Draw it:
@@ -254,6 +318,7 @@ DungeonMap(
   view: MapView.dm,                   // players hides traps, loot, secret doors
   loot: dungeon.loot.items,
   showBossMarker: dungeon.params.showsBossMarker,
+  bossRoomNumber: dungeon.finalRoom?.number, // skull only on its floor
   showCoordinates: true,              // A–Y across, 1–25 down
   selectedRoom: selected,
   onRoomTap: (room) => setState(() => selected = room.number),
@@ -264,8 +329,19 @@ Wrap it in an `InteractiveViewer` for pinch zoom on phones, or use the kit's
 `PhoneMapViewport` (phone) and `MapWell` (desktop) from the design.
 
 Share a dungeon as text: `ShareCode.encode(params, rules)` gives a
-`DELVE1.…` code and `ShareCode.parse(text)` reads it back (or a bare seed),
-never throwing on bad input.
+`DELVE1.…` code (`DELVE2.…` for several floors) and `ShareCode.parse(text)`
+reads it back (or a bare seed), never throwing on bad input.
+
+Edit a map by hand with `applyEdit(dungeon, floor, op)`, where `op` is one
+of the `EditOp` types (`AddRoom`, `MoveRoom`, `PaintCorridor`, `SetOpening`,
+`AddFloor`, `Renumber` and more). It returns `EditRefused(reason)` or an
+`EditApplied` to rebuild with
+`DungeonGenerator().build(result.params, floors: result.floors)`. Loot stays
+in the same rooms unless rooms or floors come or go, or a room becomes the
+entrance or the ending room. `checkMap`
+lists soft warnings (unreachable rooms, missing stairs), and
+`ShareCode.encode(params, rules, floors: dungeon.floors)` carries the edited
+map in a `DELVE2.…` code.
 
 ## Same seed, same dungeon as the design
 
@@ -274,6 +350,10 @@ design's desktop editor, call for call. A seed builds the same rooms, doors,
 traps and loot in both. `DungeonParams()` defaults to the editor's opening
 dungeon (seed `77FB·FDAE`). The RNG does its 32-bit math in 16-bit halves,
 so it stays exact on Flutter web too.
+
+Same seed and settings, same *generated* dungeon. A hand-edited map is no
+longer what the seed builds, so it travels whole in its `DELVE2.` share code
+and saved entry instead.
 
 Changing `HouseRules` (pool sizes, ranges) changes the loot a seed rolls, so
 save the rules alongside any seed you share.

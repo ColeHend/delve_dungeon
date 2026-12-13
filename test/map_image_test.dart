@@ -136,7 +136,7 @@ void main() {
       // The Players view has no loot or traps; skip the stairs square.
       var checked = 0;
       for (final room in d.layout.rooms) {
-        if (room.x == d.layout.stairs.x && room.y == d.layout.stairs.y) {
+        if (room.x == d.layout.stairs!.x && room.y == d.layout.stairs!.y) {
           continue;
         }
         final px = ((room.x + 0.5) * cell * ratio).round();
@@ -162,7 +162,7 @@ void main() {
       (tester) async {
     final d = _dungeon();
     final room = d.layout.rooms.firstWhere(
-        (r) => !(r.x == d.layout.stairs.x && r.y == d.layout.stairs.y));
+        (r) => !(r.x == d.layout.stairs!.x && r.y == d.layout.stairs!.y));
     final pixels = await tester.runAsync(() async => _pixels(
         await renderDungeonMapPng(
             layout: d.layout,
@@ -174,6 +174,76 @@ void main() {
     final px = ((room.x + 0.5) * 48).round();
     final py = ((room.y + 0.5) * 48).round();
     expect(_rgbAt(pixels!, px, py), _rgb(MapPalette.classicBlue.selectedFloor));
+  });
+
+  testWidgets('the skull follows bossRoomNumber and stays off other floors',
+      (tester) async {
+    final d = _generator.generate(const DungeonParams(floors: 2));
+    final boss = d.finalRoom!;
+    expect(d.floorOf(boss.number), 1);
+    final top = d.floors[0];
+    final bottom = d.floors[1];
+    final loot = d.loot;
+
+    // Pixel ratio 1 at cell 24: one pixel per logical pixel.
+    Future<(Uint8List, int)> draw(DungeonLayout layout,
+            {bool showBossMarker = true, int? bossRoomNumber}) async =>
+        (await tester.runAsync(() async => _pixels(await renderDungeonMapPng(
+              layout: layout,
+              palette: MapPalette.classicBlue,
+              view: MapView.dm,
+              loot: loot,
+              showBossMarker: showBossMarker,
+              bossRoomNumber: bossRoomNumber,
+              pixelRatio: 1,
+            ))))!;
+
+    /// The pixels where [a] and [b] differ, as (x, y).
+    List<(int, int)> diff((Uint8List, int) a, (Uint8List, int) b) {
+      final (ab, w) = a;
+      final (bb, _) = b;
+      expect(ab.length, bb.length);
+      return [
+        for (var i = 0; i < ab.length; i += 4)
+          if (ab[i] != bb[i] ||
+              ab[i + 1] != bb[i + 1] ||
+              ab[i + 2] != bb[i + 2])
+            ((i ~/ 4) % w, (i ~/ 4) ~/ w),
+      ];
+    }
+
+    /// Every pixel of [d] lies in the 14 px skull box of [room], with a
+    /// pixel of slack for the stroke.
+    void inSkullBox(List<(int, int)> d, Room room) {
+      final left = (room.x + room.width / 2) * 24 - 7;
+      final topY = (room.y + room.height / 2) * 24 + 11;
+      for (final (x, y) in d) {
+        expect(x, inInclusiveRange(left - 2, left + 16), reason: '($x, $y)');
+        expect(y, inInclusiveRange(topY - 2, topY + 16), reason: '($x, $y)');
+      }
+    }
+
+    // Floor 0: the boss room is on floor 1, so no skull either way. With
+    // no number the fallback finds none either, as the floor has stairs down.
+    expect(top.stairsDown, isNotNull);
+    final topPlain = await draw(top, showBossMarker: false);
+    expect(
+        diff(await draw(top, bossRoomNumber: boss.number), topPlain), isEmpty);
+    expect(diff(await draw(top), topPlain), isEmpty);
+
+    // A number on this floor is honoured: the stairs-down room gets it.
+    final descent = top.descentRoom!;
+    final onDescent =
+        diff(await draw(top, bossRoomNumber: descent.number), topPlain);
+    expect(onDescent, isNotEmpty);
+    inSkullBox(onDescent, descent);
+
+    // Floor 1: the skull sits in the final room.
+    final bottomPlain = await draw(bottom, showBossMarker: false);
+    final onBoss =
+        diff(await draw(bottom, bossRoomNumber: boss.number), bottomPlain);
+    expect(onBoss, isNotEmpty);
+    inSkullBox(onBoss, boss);
   });
 
   test('a non-positive cell size or pixel ratio is an error', () {

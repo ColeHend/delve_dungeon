@@ -108,7 +108,7 @@ void main() {
     expect(a.loot.gold, 1200);
     expect(a.layout.walls.map((w) => '$w'), b.layout.walls.map((w) => '$w'));
     expect(a.loot.items.map((i) => '$i'), b.loot.items.map((i) => '$i'));
-    expect(a.roomLabel(a.layout.endingRoom), 'Boss lair');
+    expect(a.roomLabel(a.layout.endingRoom!), 'Boss lair');
 
     final rerolled = generator.rerollLoot(a);
     expect(identical(rerolled.layout, a.layout), isTrue);
@@ -118,7 +118,7 @@ void main() {
     final dead =
         generator.withParams(a, a.params.copyWith(boss: false, deadEnd: true));
     expect(identical(dead.layout, a.layout), isTrue);
-    expect(dead.roomLabel(dead.layout.endingRoom), 'Dead end');
+    expect(dead.roomLabel(dead.layout.endingRoom!), 'Dead end');
     expect(dead.loot.gold, 2400);
   });
 }

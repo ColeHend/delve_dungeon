@@ -26,7 +26,16 @@ class NewDungeonScreen extends StatefulWidget {
     required this.onGenerate,
     this.onHouseRules,
     this.title = defaultTitle,
+    this.onStartBlank,
+    this.generateLabel = defaultGenerateLabel,
   });
+
+  /// The Generate button's label unless another is given.
+  static const defaultGenerateLabel = 'Generate dungeon';
+
+  /// The Generate button's label on the Settings form of a custom map
+  /// (hand-edited or started blank): Generate replaces it.
+  static const newMapLabel = 'Generate new map';
 
   /// The header's title unless another is given.
   static const defaultTitle = 'New dungeon';
@@ -49,6 +58,18 @@ class NewDungeonScreen extends StatefulWidget {
   /// The header's "House rules" link (Phone-Generate.dc.html line 23), or
   /// null for none.
   final VoidCallback? onHouseRules;
+
+  /// "Start with a blank map" under Generate (Phone-Generate-Floors.dc.html),
+  /// with the draft (its grid and floors), or null to leave it out: only a
+  /// form that creates a new dungeon offers it.
+  final ValueChanged<DungeonParams>? onStartBlank;
+
+  /// The Generate button's label ([defaultGenerateLabel], or [newMapLabel]
+  /// on a custom map's Settings form).
+  final String generateLabel;
+
+  /// Key of "Start with a blank map".
+  static const startBlankKey = ValueKey('start-blank');
 
   /// Key of the scrolling body (tests scroll it).
   static const bodyKey = ValueKey('new-dungeon-body');
@@ -140,7 +161,11 @@ class _NewDungeonScreenState extends State<NewDungeonScreen> {
               draft: _draft,
               rules: session.rules,
               preview: session.generator.previewLoot(_draft),
+              generateLabel: widget.generateLabel,
               onGenerate: () => widget.onGenerate(_draft),
+              onStartBlank: widget.onStartBlank == null
+                  ? null
+                  : () => widget.onStartBlank!(_draft),
             ),
           ],
         ),
@@ -280,6 +305,8 @@ class _Settings extends StatelessWidget {
     final gold = rules.deadEndGoldMultiplier == 2
         ? 'double gold'
         : 'gold ×${rules.deadEndGoldMultiplier}';
+    final floors = p.floors;
+    final many = floors > 1;
     const gap = SizedBox(height: 18);
     const titleGap = SizedBox(height: 8);
 
@@ -297,14 +324,16 @@ class _Settings extends StatelessWidget {
         titleGap,
         Text(
           '${p.size.label} · ${band.roomsLabel} rooms · '
-          '${band.itemsLabel} items',
+          '${band.itemsLabel} items${many ? ' per floor' : ''}',
           key: const ValueKey('size-caption'),
-          semanticsLabel: sizeCaptionSpoken(p.size, band),
+          semanticsLabel:
+              '${sizeCaptionSpoken(p.size, band)}${many ? ' per floor' : ''}',
           style: DelveText.mono(12.5, color: DelveColors.onSurfaceVariant),
         ),
         gap,
-        // Challenge rating and rooms (lines 37-54); the phone Rooms stepper
-        // has no dice.
+        // Challenge rating and Floors side by side, then Rooms on its own
+        // row (Phone-Generate-Floors.dc.html); the phone Rooms stepper has
+        // no dice.
         Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
@@ -325,20 +354,47 @@ class _Settings extends StatelessWidget {
             const SizedBox(width: 12),
             Expanded(
               child: DelveStepper(
-                key: const ValueKey('stepper-rooms'),
-                label: 'Rooms',
-                value: p.rooms,
-                decrementLabel: 'Fewer rooms',
-                incrementLabel: 'More rooms',
-                onDecrement: p.rooms > band.minRooms
-                    ? () => onChanged(p.copyWith(rooms: p.rooms - 1))
+                key: const ValueKey('stepper-floors'),
+                label: 'Floors',
+                value: floors,
+                decrementLabel: 'Fewer floors',
+                incrementLabel: 'More floors',
+                onDecrement: floors > 1
+                    ? () => onChanged(p.copyWith(floors: floors - 1))
                     : null,
-                onIncrement: p.rooms < band.stepperMaxRooms
-                    ? () => onChanged(p.copyWith(rooms: p.rooms + 1))
+                onIncrement: floors < DungeonParams.maxFloors
+                    ? () => onChanged(p.copyWith(floors: floors + 1))
                     : null,
               ),
             ),
           ],
+        ),
+        gap,
+        DelveStepper(
+          key: const ValueKey('stepper-rooms'),
+          label: many ? 'Rooms per floor' : 'Rooms',
+          value: p.rooms,
+          decrementLabel: many ? 'Fewer rooms per floor' : 'Fewer rooms',
+          incrementLabel: many ? 'More rooms per floor' : 'More rooms',
+          onDecrement: p.rooms > band.minRooms
+              ? () => onChanged(p.copyWith(rooms: p.rooms - 1))
+              : null,
+          onIncrement: p.rooms < band.stepperMaxRooms
+              ? () => onChanged(p.copyWith(rooms: p.rooms + 1))
+              : null,
+          // Flexible, so at large text the caption wraps rather than
+          // squeezing "Rooms per floor" down to "Rooms / per…".
+          labelAction: many
+              ? Flexible(
+                  child: Text(
+                    '${p.rooms * floors} rooms in all',
+                    key: const ValueKey('rooms-total'),
+                    textAlign: TextAlign.end,
+                    style: DelveText.mono(12.5,
+                        color: DelveColors.onSurfaceVariant),
+                  ),
+                )
+              : null,
         ),
         gap,
         // Danger (lines 55-65).
@@ -431,20 +487,27 @@ class _Footer extends StatelessWidget {
     required this.rules,
     required this.preview,
     required this.onGenerate,
+    required this.generateLabel,
+    this.onStartBlank,
   });
 
   final DungeonParams draft;
   final HouseRules rules;
   final LootResult preview;
   final VoidCallback onGenerate;
+  final String generateLabel;
+  final VoidCallback? onStartBlank;
 
   @override
   Widget build(BuildContext context) {
     final band = rules.band(draft.size);
     final dead = preview.deadEnd;
-    final items = dead
-        ? '${band.minItems - 1}–${band.maxItems - 1} items'
-        : '${band.itemsLabel} items';
+    // Each floor rolls the size's items; a dead end drops the one top
+    // prize.
+    final floors = draft.floors;
+    final lo = band.minItems * floors - (dead ? 1 : 0);
+    final hi = band.maxItems * floors - (dead ? 1 : 0);
+    final items = lo == hi ? '$lo items' : '$lo–$hi items';
     final top = preview.topRarity;
     final bottom = MediaQuery.paddingOf(context).bottom;
     final scoreSemantics = 'Loot preview: score ${preview.score}, '
@@ -452,7 +515,9 @@ class _Footer extends StatelessWidget {
         '${formatGp(preview.gold)}';
 
     return Container(
-      padding: EdgeInsets.fromLTRB(16, 12, 16, 18 + bottom),
+      // Phone-Generate-Floors.dc.html: 8 below the blank-map link.
+      padding: EdgeInsets.fromLTRB(
+          16, 12, 16, (onStartBlank == null ? 18 : 8) + bottom),
       decoration: const BoxDecoration(
         color: DelveColors.bar,
         border: Border(top: BorderSide(color: DelveColors.hairline)),
@@ -553,10 +618,45 @@ class _Footer extends StatelessWidget {
           const SizedBox(height: 12),
           DelvePrimaryButton(
             key: const ValueKey('generate-dungeon'),
-            label: 'Generate dungeon',
+            label: generateLabel,
             icon: const DelveIcon(DelveIcons.dice),
             onPressed: onGenerate,
           ),
+          if (onStartBlank != null) ...[
+            const SizedBox(height: 2),
+            // A 44 px brass text button with the blank-map square.
+            DelveTapTarget(
+              key: NewDungeonScreen.startBlankKey,
+              onTap: onStartBlank,
+              focusRadius: DelveRadii.controlLarge,
+              builder: (context, state) => Container(
+                constraints: const BoxConstraints(minHeight: 44),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    DelveIcon(DelveIcons.blankMap,
+                        size: 18,
+                        color: state.hovered || state.pressed
+                            ? DelveColors.primaryHover
+                            : DelveColors.primary),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        'Start with a blank map',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.titleSmall!.copyWith(
+                            fontSize: 14.5,
+                            color: state.hovered || state.pressed
+                                ? DelveColors.primaryHover
+                                : DelveColors.primary),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

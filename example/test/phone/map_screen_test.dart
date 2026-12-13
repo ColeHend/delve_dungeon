@@ -514,6 +514,21 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a deeper floor short of rooms shows the warning',
+      (tester) async {
+    final h = await _pump(tester, const Size(390, 844),
+        params: const DungeonParams(
+            floors: 3, rooms: 10, gridWidth: 20, gridHeight: 20));
+    final d = h.session.dungeon;
+    expect(d.layout.crowded, isFalse);
+    expect(d.crowded, isTrue);
+    final n = suggestedGridSize(10);
+    expect(find.text('Only ${d.totalRooms} of 30 rooms fit. Try a $n×$n grid.'),
+        findsOneWidget);
+    expect(find.text('Tap a room to open it. Pinch to zoom.'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('an open room swaps in the Phone-Room header', (tester) async {
     final semantics = tester.ensureSemantics();
     final h = await _pump(tester, const Size(390, 844));

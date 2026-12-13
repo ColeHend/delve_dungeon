@@ -18,9 +18,14 @@ import 'support/app_flow.dart';
 //   (1280x720), a taller one (1280x800) and the artboard (1440x940).
 //
 // Logical size == physical size (pixel ratio 1), so the layout sees exactly
-// these dp. Each flow ends with the House rules round trip (open, Gold per
-// CR per room 40, Save, back, Reset to defaults, Save). Any RenderFlex
-// overflow or other framework error fails the test via takeException.
+// these dp. Each flow runs the House rules round trip (open, Gold per CR
+// per room 40, Save, back, Reset to defaults, Save), then ends with the
+// editing flow (exerciseEditing): on desktop Floors 2 and the floor tabs,
+// a drawn room, Undo / Redo, a door, the DELVE2 share code;
+// on the phone Floors 2 and the floor sheet, a room drawn from the dock,
+// the Room sheet's Delete room, and Back closing things in order. Any
+// RenderFlex overflow or other framework error fails the test via
+// takeException.
 
 void main() {
   setUpAll(loadBundledFonts);

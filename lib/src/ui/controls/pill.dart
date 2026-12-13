@@ -14,7 +14,8 @@ import 'kit_style.dart';
 /// `DelvePill(height: 36, fontSize: 13, horizontalPadding: 12, ...)`.
 class DelvePill extends StatelessWidget {
   /// A chip labelled [label]. [height], [fontSize] and [horizontalPadding]
-  /// default to the density's values.
+  /// default to the density's values. [semanticLabel] replaces the label
+  /// for screen readers (when two groups on one screen share a word).
   const DelvePill({
     super.key,
     required this.label,
@@ -24,6 +25,7 @@ class DelvePill extends StatelessWidget {
     this.fontSize,
     this.horizontalPadding,
     this.exclusive = true,
+    this.semanticLabel,
   });
 
   final String label;
@@ -37,6 +39,9 @@ class DelvePill extends StatelessWidget {
   /// as such by screen readers. Every pill in the design is.
   final bool exclusive;
 
+  /// What screen readers read instead of [label], or null for [label].
+  final String? semanticLabel;
+
   @override
   Widget build(BuildContext context) {
     final d = DelveDensity.of(context);
@@ -48,6 +53,7 @@ class DelvePill extends StatelessWidget {
         onTap: onTap,
         selected: selected,
         inMutuallyExclusiveGroup: exclusive,
+        semanticLabel: semanticLabel,
         focusRadius: h / 2,
         builder: (context, state) => AnimatedContainer(
           duration: const Duration(milliseconds: 120),
