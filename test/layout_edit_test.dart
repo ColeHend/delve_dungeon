@@ -180,8 +180,8 @@ void main() {
     test('a room moved onto a corridor is cut into it with arches', () {
       // Room 3 (2,10) moves up 3 onto the column-3 corridor (y 6..9): rows
       // 7..9 are absorbed and the corridor at (3,6) meets its top wall.
-      final a = applied(applyEdit(customDungeon([baseFloor()]), 0,
-          const MoveRoom(3, 0, -3)));
+      final a = applied(
+          applyEdit(customDungeon([baseFloor()]), 0, const MoveRoom(3, 0, -3)));
       expect(a.floors[0].openings['3,7,h']?.type, DoorType.arch);
       expect(checkMap(rebuild(a)), isEmpty);
     });
@@ -879,8 +879,8 @@ void main() {
         final g = generator.generate(p);
         final k = g.floors.length - 1;
         final end = g.floors[k].endingRoom!.number;
-        final gone = edit(generator.build(p, floors: materialise(g)),
-            DeleteRoom(end), k);
+        final gone = edit(
+            generator.build(p, floors: materialise(g)), DeleteRoom(end), k);
         final a = applied(applyEdit(gone, k, const Renumber()));
         final d = rebuild(a);
         final before = gone.finalRoom!;
@@ -937,6 +937,31 @@ void main() {
         }
         expect(tried, greaterThan(4), reason: 'seed $seed');
       }
+    });
+  });
+
+  group('firstFreeRect', () {
+    test('a blank floor gets the top-left corner', () {
+      expect(firstFreeRect(DungeonLayout.blank(20, 20), 3, 3),
+          const GridRect(0, 0, 3, 3));
+    });
+
+    test('keeps a one-square gap from rooms and stays off corridor', () {
+      final l = DungeonLayout.fromParts(width: 12, height: 12, rooms: [
+        room(1, 0, 0, 4, 4, RoomKind.entrance),
+      ], corridors: {
+        const GridPoint(5, 0),
+      });
+      // x 5 is corridor; x 4 would touch room 1. Row 0 from x 6 is free.
+      expect(firstFreeRect(l, 3, 3), const GridRect(6, 0, 3, 3));
+    });
+
+    test('touches a room when no spot has a gap, null when nothing fits', () {
+      final l = DungeonLayout.fromParts(width: 10, height: 10, rooms: [
+        room(1, 0, 0, 10, 7, RoomKind.entrance),
+      ]);
+      expect(firstFreeRect(l, 3, 3), const GridRect(0, 7, 3, 3));
+      expect(firstFreeRect(l, 3, 4), isNull);
     });
   });
 }

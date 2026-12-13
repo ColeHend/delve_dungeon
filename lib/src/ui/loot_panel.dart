@@ -36,6 +36,7 @@ class LootPanel extends StatefulWidget {
     required this.rules,
     required this.onReroll,
     this.dense = false,
+    this.showFloors = false,
   });
 
   final Dungeon dungeon;
@@ -44,6 +45,15 @@ class LootPanel extends StatefulWidget {
 
   /// The desktop inspector variant.
   final bool dense;
+
+  /// On a dungeon with several floors, each row names its room and floor
+  /// ("Rare · Room 12 · Floor 2", Floors-Details.dc.html) instead of the
+  /// R12 chip.
+  final bool showFloors;
+
+  /// Shown in place of the items when the dungeon has no rooms yet (a
+  /// blank map).
+  static const noRoomsText = 'Draw rooms to place loot';
 
   /// What is announced after a reroll of [loot].
   static String rerollAnnouncement(LootResult loot) {
@@ -90,10 +100,23 @@ class _LootPanelState extends State<LootPanel> {
       dense: dense,
     );
     final removed = loot.deadEnd ? loot.rolledCount - loot.items.length : 0;
+    final floors = widget.showFloors && dungeon.floors.length > 1;
     final rows = <Widget>[
-      for (var i = 0; i < removed; i++)
-        LootPlaceholderRow(rarity: loot.topRarity, dense: dense),
-      for (final item in loot.items) LootItemRow(item: item, dense: dense),
+      if (dungeon.totalRooms == 0)
+        Text(LootPanel.noRoomsText,
+            key: const ValueKey('loot-no-rooms'),
+            style: kitInter(dense ? 13 : 14, color: DelveColors.muted))
+      else ...[
+        for (var i = 0; i < removed; i++)
+          LootPlaceholderRow(rarity: loot.topRarity, dense: dense),
+        for (final item in loot.items)
+          LootItemRow(
+            item: item,
+            dense: dense,
+            floorNumber:
+                floors ? (dungeon.floorOf(item.roomNumber) ?? 0) + 1 : null,
+          ),
+      ],
     ];
     final list = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -415,6 +438,7 @@ class LootItemRow extends StatelessWidget {
     this.dense = false,
     this.trailingLabel,
     this.padding,
+    this.floorNumber,
   });
 
   final LootItem item;
@@ -422,28 +446,37 @@ class LootItemRow extends StatelessWidget {
   final String? trailingLabel;
   final EdgeInsets? padding;
 
+  /// The item's floor, counted from 1: the second line then reads
+  /// "Rare · Room 12 · Floor 2" and the room chip goes
+  /// (Floors-Details.dc.html).
+  final int? floorNumber;
+
   @override
   Widget build(BuildContext context) {
     final top = item.isTopPrize;
     final rarityLine = '${item.rarity.label}${top ? ' · top prize' : ''}';
-    final Widget trailing = trailingLabel != null
-        ? Text(trailingLabel!, style: kitInter(12, color: DelveColors.muted))
-        : Container(
-            padding:
-                EdgeInsets.symmetric(horizontal: dense ? 7 : 8, vertical: 3),
-            decoration: BoxDecoration(
-              color: DelveColors.surfaceSunken,
-              borderRadius: BorderRadius.circular(DelveRadii.badge),
-              border: Border.all(color: DelveColors.outline),
-            ),
-            child: Semantics(
-              label: 'Room ${item.roomNumber}',
-              excludeSemantics: true,
-              child: Text('R${item.roomNumber}',
-                  style: DelveText.mono(dense ? 12 : 12.5,
-                      color: DelveColors.onSurfaceVariant)),
-            ),
-          );
+    final floor = floorNumber;
+    final Widget? trailing = floor != null && trailingLabel == null
+        ? null
+        : trailingLabel != null
+            ? Text(trailingLabel!,
+                style: kitInter(12, color: DelveColors.muted))
+            : Container(
+                padding: EdgeInsets.symmetric(
+                    horizontal: dense ? 7 : 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: DelveColors.surfaceSunken,
+                  borderRadius: BorderRadius.circular(DelveRadii.badge),
+                  border: Border.all(color: DelveColors.outline),
+                ),
+                child: Semantics(
+                  label: 'Room ${item.roomNumber}',
+                  excludeSemantics: true,
+                  child: Text('R${item.roomNumber}',
+                      style: DelveText.mono(dense ? 12 : 12.5,
+                          color: DelveColors.onSurfaceVariant)),
+                ),
+              );
     Widget row = MergeSemantics(
       child: Container(
         padding: padding ??
@@ -470,10 +503,15 @@ class LootItemRow extends StatelessWidget {
                 line: rarityLine,
                 lineColor: item.rarity.color,
                 dense: dense,
+                lineTail: floor == null
+                    ? null
+                    : ' · Room ${item.roomNumber} · Floor $floor',
               ),
             ),
-            const SizedBox(width: 12),
-            trailing,
+            if (trailing != null) ...[
+              const SizedBox(width: 12),
+              trailing,
+            ],
           ],
         ),
       ),
@@ -492,6 +530,7 @@ class _NameAndLine extends StatelessWidget {
     required this.lineColor,
     required this.dense,
     this.nameColor = DelveColors.onSurface,
+    this.lineTail,
   });
 
   final String name;
@@ -499,6 +538,9 @@ class _NameAndLine extends StatelessWidget {
   final Color lineColor;
   final Color nameColor;
   final bool dense;
+
+  /// Grey text after [line] on the same line (" · Room 12 · Floor 2").
+  final String? lineTail;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -514,7 +556,19 @@ class _NameAndLine extends StatelessWidget {
               style: kitInter(dense ? 14 : 15,
                   weight: FontWeight.w600, color: nameColor)),
           const SizedBox(height: 1),
-          Text(line, style: kitInter(dense ? 12 : 12.5, color: lineColor)),
+          if (lineTail == null)
+            Text(line, style: kitInter(dense ? 12 : 12.5, color: lineColor))
+          else
+            Text.rich(
+              TextSpan(children: [
+                TextSpan(text: line),
+                TextSpan(
+                    text: lineTail,
+                    style:
+                        const TextStyle(color: DelveColors.onSurfaceVariant)),
+              ]),
+              style: kitInter(dense ? 12 : 12.5, color: lineColor),
+            ),
         ],
       );
 }

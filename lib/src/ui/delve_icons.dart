@@ -25,6 +25,10 @@ enum DelveIcons {
   /// Map tools (Main toolbar, Phone-Map dock).
   select,
   drawRoom,
+
+  /// The landing's "Blank map" button: [drawRoom]'s square, dashed
+  /// (Floors-Details.dc.html, stroke-dasharray 2.6 2.4).
+  blankMap,
   drawCorridor,
   placeDoor,
   placeTrap,
@@ -39,8 +43,14 @@ enum DelveIcons {
   /// Chevron right at the end of the phone Grid row.
   chevronRight,
 
-  /// Chevron down on the Rules page's cap pickers.
+  /// Chevron down on the Rules page's cap pickers; Move down in the room
+  /// edit card.
   chevronDown,
+
+  /// Chevrons for Move left and Move up in the room edit card
+  /// (Main-Floors.dc.html).
+  chevronLeft,
+  chevronUp,
 
   /// The X of close buttons (sheets, New dungeon, Rules remove).
   close,
@@ -248,6 +258,14 @@ final Map<DelveIcons, _Spec> _specs = {
   DelveIcons.select:
       const _Spec([_Stroke('M5 3l11 6.5-4.6 1.4L9.6 15.5z', _tool)]),
   DelveIcons.drawRoom: const _Spec([_Stroke('M4 4h12v12H4z', _tool)]),
+  // Floors-Details.dc.html: 'M4 4h12v12H4z' with stroke-dasharray 2.6 2.4,
+  // written out as its dashes.
+  DelveIcons.blankMap: const _Spec([
+    _Stroke(
+        'M4 4h2.6M9 4h2.6M14 4h2v.6M16 7v2.6M16 12v2.6M15 16h-2.6'
+        'M10 16h-2.6M5 16h-1v-1.6M4 12v-2.6M4 7v-2.6',
+        _tool)
+  ]),
   DelveIcons.drawCorridor: const _Spec([_Stroke('M3 6h10v11M3 10h6v7', _tool)]),
   DelveIcons.placeDoor:
       const _Spec([_Stroke('M2 10h3M15 10h3M5 8h10v4H5z', _tool)]),
@@ -264,6 +282,9 @@ final Map<DelveIcons, _Spec> _specs = {
   DelveIcons.chevronRight: const _Spec([_Stroke('M8 5l5 5-5 5', 1.8)]),
   // Rules.dc.html (cap pickers).
   DelveIcons.chevronDown: const _Spec([_Stroke('M5 8l5 5 5-5', 2)]),
+  // Main-Floors.dc.html (room edit card: Move left, Move up).
+  DelveIcons.chevronLeft: const _Spec([_Stroke('M12 5l-5 5 5 5', 1.8)]),
+  DelveIcons.chevronUp: const _Spec([_Stroke('M5 12l5-5 5 5', 1.8)]),
   // Phone-Generate.dc.html:21, Phone-Loot.dc.html, Phone-Room.dc.html.
   // stroke-linecap round, no linejoin.
   DelveIcons.close: const _Spec(

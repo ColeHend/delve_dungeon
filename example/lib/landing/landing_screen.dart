@@ -152,6 +152,17 @@ class _LandingScreenState extends State<LandingScreen> {
     _pushDungeon();
   }
 
+  /// Blank map (Floors-Details.dc.html): a new entry on an empty grid with
+  /// the last settings' grid and floors, opened in the editor.
+  void _blankMap() {
+    if (_dungeonOpen) return;
+    _library.startBlank(_session,
+        params: _lastSettings.copyWith(lootNonce: 0),
+        rules: _rules,
+        palette: _palette);
+    _pushDungeon();
+  }
+
   void _open(SavedDungeon entry) {
     if (_dungeonOpen) return;
     _library.open(entry, _session);
@@ -261,6 +272,7 @@ class _LandingScreenState extends State<LandingScreen> {
                   onHouseRules: _houseRules,
                   onOpenShareCode: _openShareCode,
                   onNewDungeon: _newDungeon,
+                  onBlankMap: _blankMap,
                 ),
                 Expanded(child: _desktopBody(library, entries)),
               ],

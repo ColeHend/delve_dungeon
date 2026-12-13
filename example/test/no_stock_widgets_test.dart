@@ -1,4 +1,8 @@
+import 'package:delve_dungeon/delve_dungeon.dart';
+import 'package:delve_dungeon_example/app/session.dart';
 import 'package:delve_dungeon_example/desktop/editor_screen.dart';
+import 'package:delve_dungeon_example/desktop/inspector.dart';
+import 'package:delve_dungeon_example/desktop/map_pane.dart';
 import 'package:delve_dungeon_example/landing/dungeon_actions.dart';
 import 'package:delve_dungeon_example/landing/dungeon_card.dart';
 import 'package:delve_dungeon_example/landing/landing_screen.dart';
@@ -16,7 +20,8 @@ import 'landing/landing_support.dart';
 // controls that the design replaces. Checked on the phone flow (form, grid
 // sheet, map, room sheet, loot sheet, More menu), in the desktop editor
 // at 1280x800 (three columns) and 1024x768 (inspector under the map), on
-// both inspector tabs, on the House rules page (desktop and phone, its
+// both inspector tabs (with the room card's edit section, then a door's
+// card and the tool hint strip), on the House rules page (desktop and phone, its
 // menus and the discard dialog open), and on the landing screen (phone
 // and desktop, empty and full, with the actions sheet or menu and the
 // rename and delete dialogs open), with every scroll view scrolled
@@ -148,7 +153,24 @@ void main() {
       tester.semantics.tap(find.semantics.byLabel(RegExp(r'^Room 1, ')).first);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('room-detail-1')), findsOneWidget);
+      // Phase 5: the room card's edit section is open in the DM view.
+      expect(find.byKey(Inspector.editSectionKey), findsOneWidget);
       await scrollColumns('on the Rooms tab');
+
+      // A door's card, with Place stairs active (the hint strip and its
+      // Up | Down choice).
+      final session =
+          DungeonScope.read(tester.element(find.byType(EditorScreen)));
+      final layout = session.dungeon.layout;
+      final o = layout.openings.values.first;
+      // (Picking a tool drops a door selection, so the tool goes first.)
+      session.setTool(DelveTool.placeStairs);
+      session.select(OpeningSelection(0, GridEdge(o.x, o.y, o.vertical)));
+      await tester.pumpAndSettle();
+      expect(find.byKey(Inspector.selectionCardKey), findsOneWidget);
+      expect(find.byKey(MapPane.toolHintKey), findsOneWidget);
+      expect(find.byKey(MapPane.stairsDirectionKey), findsOneWidget);
+      await scrollColumns('with a door card and the tool hint');
       semantics.dispose();
     });
   }

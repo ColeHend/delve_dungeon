@@ -56,7 +56,8 @@ class _Trail {
   _Trail(
       {this.renumbered = const {},
       this.removedRooms = const {},
-      this.addedRooms = const {}});
+      this.addedRooms = const {},
+      this.clearedPurposes = const {}});
 
   /// Old to new room numbers.
   final Map<int, int> renumbered;
@@ -67,8 +68,14 @@ class _Trail {
   /// Room numbers the step added (rooms of added floors, a drawn room).
   final Set<int> addedRooms;
 
-  /// The notes and purposes the step dropped with [removedRooms]; brought
-  /// back by undo, refreshed by redo.
+  /// Rooms (kept by the step) whose purpose override the step clears: a
+  /// kind change replaces the purpose label. Their purposes go into
+  /// [droppedPurposes] with the removed rooms'.
+  final Set<int> clearedPurposes;
+
+  /// The notes and purposes the step dropped with [removedRooms] (and the
+  /// purposes of [clearedPurposes]); brought back by undo, refreshed by
+  /// redo.
   Map<int, String> droppedNotes = {};
   Map<int, String> droppedPurposes = {};
 
@@ -387,7 +394,7 @@ class DungeonSession extends ChangeNotifier {
         if (_notes.containsKey(n)) n: _notes.remove(n)!,
     };
     trail.droppedPurposes = {
-      for (final n in trail.removedRooms)
+      for (final n in {...trail.removedRooms, ...trail.clearedPurposes})
         if (_purposeOverrides.containsKey(n)) n: _purposeOverrides.remove(n)!,
     };
   }
@@ -604,7 +611,8 @@ class DungeonSession extends ChangeNotifier {
   /// [applyEdit]. A refusal is returned and changes nothing. An applied
   /// edit becomes one history step: notes and purposes follow renumbered
   /// rooms, those of removed rooms are dropped (undo brings them back and
-  /// [clearedCount] goes up), the selection follows its room (an added
+  /// [clearedCount] goes up), a [SetRoomKind] drops that room's purpose
+  /// override in the same step (undo brings it back), the selection follows its room (an added
   /// room is selected) and the session counts as [started]. Notifies once.
   EditResult edit(EditOp op) {
     final result = applyEdit(dungeon, _floorIndex, op);
@@ -617,7 +625,8 @@ class DungeonSession extends ChangeNotifier {
         renumbered: result.renumbered,
         removedRooms: result.removedRooms,
         addedRooms: _addedRooms(before, dungeon,
-            renumbered: result.renumbered, removed: result.removedRooms));
+            renumbered: result.renumbered, removed: result.removedRooms),
+        clearedPurposes: op is SetRoomKind ? {op.number} : const {});
     _remap(_notes, trail.renumbered);
     _remap(_purposeOverrides, trail.renumbered);
     _dropInto(trail);
@@ -630,8 +639,9 @@ class DungeonSession extends ChangeNotifier {
       _selection = RoomSelection(added);
       _floorIndex = dungeon.floorOf(added) ?? _floorIndex;
     }
-    final hadNotes =
-        trail.droppedNotes.isNotEmpty || trail.droppedPurposes.isNotEmpty;
+    // A purpose a kind change replaced is not cleared work.
+    final hadNotes = trail.droppedNotes.isNotEmpty ||
+        trail.droppedPurposes.keys.any(trail.removedRooms.contains);
     if (op is RemoveFloor) {
       if (result.removedRooms.isNotEmpty || hadNotes) {
         _bump(ClearedWork(notes: hadNotes, floor: oldCount));
@@ -896,18 +906,19 @@ class DungeonSession extends ChangeNotifier {
 
   /// Selects [s] (null clears) and shows its floor.
   void select(MapSelection? s) {
-    if (s == _selection) return;
-    _selection = s;
-    final floor = switch (s) {
+    var floor = switch (s) {
       RoomSelection(:final number) => dungeon.floorOf(number),
       OpeningSelection(:final floor) => floor,
       TrapSelection(:final floor) => floor,
       StairsSelection(:final floor) => floor,
       null => null,
     };
-    if (floor != null && floor >= 0 && floor < dungeon.floors.length) {
-      _floorIndex = floor;
+    if (floor == null || floor < 0 || floor >= dungeon.floors.length) {
+      floor = _floorIndex;
     }
+    if (s == _selection && floor == _floorIndex) return;
+    _selection = s;
+    _floorIndex = floor;
     notifyListeners();
   }
 
@@ -916,11 +927,14 @@ class DungeonSession extends ChangeNotifier {
   void selectRoom(int? n, {bool openRoomsTab = false}) {
     final tab = openRoomsTab && n != null ? InspectorTab.rooms : _inspectorTab;
     final next = n == null ? null : RoomSelection(n);
-    if (next == _selection && tab == _inspectorTab) return;
+    final floor = n == null ? null : dungeon.floorOf(n);
+    final shown = floor ?? _floorIndex;
+    if (next == _selection && tab == _inspectorTab && shown == _floorIndex) {
+      return;
+    }
     _selection = next;
     _inspectorTab = tab;
-    final floor = n == null ? null : dungeon.floorOf(n);
-    if (floor != null) _floorIndex = floor;
+    _floorIndex = shown;
     notifyListeners();
   }
 

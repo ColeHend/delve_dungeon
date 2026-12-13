@@ -87,6 +87,20 @@ void main() {
       expect(deep.floorIndex, 0);
     });
 
+    test('selecting the selected room again goes back to its floor', () {
+      final deep =
+          DungeonSession(params: const DungeonParams(floors: 3), started: true);
+      final floor = deep.dungeon.floorOf(20)!;
+      deep.selectRoom(20, openRoomsTab: true);
+      deep.setFloor(0);
+      expect(_count(deep, () => deep.selectRoom(20, openRoomsTab: true)), 1);
+      expect(deep.floorIndex, floor);
+      expect(_count(deep, () => deep.selectRoom(20, openRoomsTab: true)), 0);
+      deep.setFloor(0);
+      expect(_count(deep, () => deep.select(const RoomSelection(20))), 1);
+      expect(deep.floorIndex, floor);
+    });
+
     test('floorIndex is clamped when floors go', () {
       final deep =
           DungeonSession(params: const DungeonParams(floors: 3), started: true);
@@ -191,6 +205,27 @@ void main() {
       expect(s.notes.containsKey(3), isFalse);
       s.undo();
       expect(s.notes[3], 'typed later');
+    });
+
+    test('SetRoomKind drops the purpose in its own step; undo restores', () {
+      final room = s.dungeon.layout.roomsByNumber
+          .firstWhere((r) => r.kind == RoomKind.combat);
+      final n = room.number;
+      s.setPurpose(n, 'Boss lair');
+      s.setNote(n, 'keep me');
+      final cleared = s.clearedCount;
+      _ok(s.edit(SetRoomKind(n, RoomKind.puzzle)));
+      expect(s.purposeOverrides[n], isNull);
+      expect(s.notes[n], 'keep me');
+      expect(s.clearedCount, cleared, reason: 'a kind change is not a loss');
+      s.undo();
+      expect(s.dungeon.roomByNumber(n)!.room.kind, RoomKind.combat);
+      expect(s.purposeOverrides[n], 'Boss lair');
+      s.redo();
+      expect(s.dungeon.roomByNumber(n)!.room.kind, RoomKind.puzzle);
+      expect(s.purposeOverrides[n], isNull);
+      s.undo();
+      expect(s.purposeOverrides[n], 'Boss lair');
     });
 
     test('deleting a room without notes clears nothing', () {

@@ -9,6 +9,8 @@ import 'package:delve_dungeon_example/landing/dungeon_card.dart';
 import 'package:delve_dungeon_example/landing/landing_screen.dart';
 import 'package:delve_dungeon_example/app/share_actions.dart';
 import 'package:delve_dungeon_example/desktop/editor_screen.dart';
+import 'package:delve_dungeon_example/desktop/inspector.dart';
+import 'package:delve_dungeon_example/desktop/map_pane.dart';
 import 'package:delve_dungeon_example/rules/house_rules_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
@@ -210,6 +212,250 @@ void main() {
       await tester.pumpAndSettle();
       expect(await result, isNull);
       expect(find.text(kRulesDialogTitle), findsNothing);
+    });
+  });
+
+  // Phase 5 (Main-Edit-Details.dc.html): the map shortcuts act only while
+  // focus is in the map or the inspector's edit card, never while a text
+  // field has focus; elsewhere the keys keep their usual meaning.
+  group('desktop map shortcuts', () {
+    // Adds a 3 x 3 room with a free square around it and returns its
+    // number (the session selects it).
+    int addRoom(DungeonSession s) {
+      final spot = firstFreeRect(s.dungeon.layout, 3, 3)!;
+      expect(s.edit(AddRoom(spot)), isA<EditApplied>());
+      return s.selectedRoom!;
+    }
+
+    // Clicks room [n] on the map, which selects it and focuses the map.
+    Future<void> clickRoom(WidgetTester tester, DungeonSession s, int n) async {
+      final room = s.dungeon.roomByNumber(n)!.room;
+      final map = tester.widget<DungeonMap>(find.byKey(MapPane.mapKey));
+      final origin = tester.getTopLeft(find.byKey(MapPane.mapKey));
+      await tester.tapAt(origin +
+          Offset(DungeonMap.gutterLeft + (room.x + 1.5) * map.cellSize,
+              DungeonMap.gutterTop + (room.y + 1.5) * map.cellSize));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> key(WidgetTester tester, LogicalKeyboardKey k,
+        {bool shift = false}) async {
+      if (shift) await tester.sendKeyDownEvent(LogicalKeyboardKey.shift);
+      await tester.sendKeyEvent(k);
+      if (shift) await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('arrows on a stepper keep the room; with the map they move it',
+        (tester) async {
+      final s = await pumpDelve(tester, size: const Size(1440, 940));
+      final n = addRoom(s);
+      await tester.pumpAndSettle();
+      Room room() => s.dungeon.roomByNumber(n)!.room;
+      final start = room().rect;
+      final cr = s.params.cr;
+
+      // A settings stepper has focus: arrows move focus, not the room.
+      await tabTo(tester, 'Raise challenge rating');
+      for (final k in [
+        LogicalKeyboardKey.arrowRight,
+        LogicalKeyboardKey.arrowDown,
+        LogicalKeyboardKey.arrowLeft,
+      ]) {
+        await key(tester, k);
+      }
+      await key(tester, LogicalKeyboardKey.arrowDown, shift: true);
+      expect(room().rect, start);
+      expect(s.params.cr, cr);
+      expect(s.selectedRoom, n);
+
+      // A click on the room focuses the map: arrows nudge, Shift+arrows
+      // resize, each one undo step.
+      await clickRoom(tester, s, n);
+      expect(s.selectedRoom, n);
+      await key(tester, LogicalKeyboardKey.arrowRight);
+      expect(room().x, start.x + 1);
+      await key(tester, LogicalKeyboardKey.arrowDown);
+      expect(room().y, start.y + 1);
+      await key(tester, LogicalKeyboardKey.arrowRight, shift: true);
+      expect(room().width, start.width + 1);
+      await key(tester, LogicalKeyboardKey.arrowRight, shift: true);
+      await key(tester, LogicalKeyboardKey.arrowLeft, shift: true);
+      expect(room().width, start.width + 1);
+      expect(room().x, start.x + 1, reason: 'resizing keeps the top-left');
+      // Ctrl+Z undoes the last edit (the shrink).
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.control);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.control);
+      await tester.pumpAndSettle();
+      expect(room().width, start.width + 2);
+
+      // The edit card counts too: focus on its Narrower button.
+      await tabTo(tester, 'Narrower');
+      await key(tester, LogicalKeyboardKey.arrowLeft);
+      expect(room().x, start.x);
+
+      // Delete removes the selected room.
+      await key(tester, LogicalKeyboardKey.delete);
+      expect(s.dungeon.roomByNumber(n), isNull);
+      expect(s.selection, isNull);
+    });
+
+    testWidgets('tool letters work only with the map focused, not in a note',
+        (tester) async {
+      final s = await pumpDelve(tester, size: const Size(1440, 940));
+      final n = s.dungeon.layout.roomsByNumber.first.number;
+
+      // Nothing focused, then a settings control: R does nothing.
+      await key(tester, LogicalKeyboardKey.keyR);
+      expect(s.tool, DelveTool.select);
+      await tabTo(tester, 'Raise challenge rating');
+      await key(tester, LogicalKeyboardKey.keyR);
+      expect(s.tool, DelveTool.select);
+
+      // With the map focused each letter picks its tool.
+      await clickRoom(tester, s, n);
+      for (final (k, tool) in const [
+        (LogicalKeyboardKey.keyR, DelveTool.drawRoom),
+        (LogicalKeyboardKey.keyC, DelveTool.drawCorridor),
+        (LogicalKeyboardKey.keyD, DelveTool.placeDoor),
+        (LogicalKeyboardKey.keyT, DelveTool.placeTrap),
+        (LogicalKeyboardKey.keyS, DelveTool.placeStairs),
+        (LogicalKeyboardKey.keyE, DelveTool.erase),
+        (LogicalKeyboardKey.keyV, DelveTool.select),
+      ]) {
+        await key(tester, k);
+        expect(s.tool, tool, reason: k.keyLabel);
+      }
+
+      // Typing a note: the letters are text, not tools.
+      s.selectRoom(n, openRoomsTab: true);
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(
+          of: find.byKey(ValueKey('room-detail-$n')),
+          matching: find.byType(TextField)));
+      await tester.pumpAndSettle();
+      final field = FocusManager.instance.primaryFocus;
+      await key(tester, LogicalKeyboardKey.keyR);
+      await key(tester, LogicalKeyboardKey.backspace);
+      await key(tester, LogicalKeyboardKey.arrowLeft);
+      expect(s.tool, DelveTool.select);
+      expect(s.dungeon.roomByNumber(n), isNotNull);
+      expect(FocusManager.instance.primaryFocus, field);
+    });
+
+    testWidgets('Escape: Draw room back to Select, then clears the selection',
+        (tester) async {
+      final s = await pumpDelve(tester, size: const Size(1440, 940));
+      final n = s.dungeon.layout.roomsByNumber.first.number;
+      await clickRoom(tester, s, n);
+      expect(s.selectedRoom, n);
+      await key(tester, LogicalKeyboardKey.keyR);
+      expect(s.tool, DelveTool.drawRoom);
+      expect(find.byKey(MapPane.toolHintKey), findsOneWidget);
+      await key(tester, LogicalKeyboardKey.escape);
+      expect(s.tool, DelveTool.select);
+      expect(find.byKey(MapPane.toolHintKey), findsNothing);
+      expect(s.selectedRoom, n);
+      await key(tester, LogicalKeyboardKey.escape);
+      expect(s.selection, isNull);
+
+      // With nothing to do, Escape still closes the Export menu and puts
+      // focus back on Export.
+      await tabTo(tester, 'Export');
+      await key(tester, LogicalKeyboardKey.enter);
+      expect(focusedLabel(tester), 'Copy share code');
+      await key(tester, LogicalKeyboardKey.escape);
+      expect(find.text('Copy share code'), findsNothing);
+      expect(focusedLabel(tester), 'Export');
+    });
+
+    testWidgets('an open Export menu takes Escape before the editor',
+        (tester) async {
+      final s = await pumpDelve(tester, size: const Size(1440, 940));
+      final n = s.dungeon.layout.roomsByNumber.first.number;
+      await clickRoom(tester, s, n);
+      await key(tester, LogicalKeyboardKey.keyR);
+      expect(s.tool, DelveTool.drawRoom);
+      expect(s.selectedRoom, n);
+
+      // Draw room on and a room selected: the editor's Escape is live,
+      // but the open menu still gets the key first.
+      await tabTo(tester, 'Export');
+      await key(tester, LogicalKeyboardKey.enter);
+      expect(focusedLabel(tester), 'Copy share code');
+      await key(tester, LogicalKeyboardKey.escape);
+      expect(find.text('Copy share code'), findsNothing);
+      expect(focusedLabel(tester), 'Export');
+      expect(s.tool, DelveTool.drawRoom);
+      expect(s.selectedRoom, n);
+
+      // Select tool, room still selected: the same.
+      s.setTool(DelveTool.select);
+      await tester.pumpAndSettle();
+      await key(tester, LogicalKeyboardKey.enter);
+      expect(focusedLabel(tester), 'Copy share code');
+      await key(tester, LogicalKeyboardKey.escape);
+      expect(find.text('Copy share code'), findsNothing);
+      expect(focusedLabel(tester), 'Export');
+      expect(s.selectedRoom, n);
+    });
+
+    testWidgets('card buttons that swap the card move focus into the new one',
+        (tester) async {
+      final s = await pumpDelve(tester, size: const Size(1440, 940));
+      final layout = s.dungeon.layout;
+      final room = layout.roomsByNumber
+          .firstWhere((r) => layout.openingsFor(r).isNotEmpty);
+      final o = layout.openingsFor(room).first;
+      s.selectRoom(room.number, openRoomsTab: true);
+      await tester.pumpAndSettle();
+      bool inEditSection() {
+        var found = false;
+        FocusManager.instance.primaryFocus?.context?.visitAncestorElements((e) {
+          found = e.widget.key == Inspector.editSectionKey;
+          return !found;
+        });
+        return found;
+      }
+
+      // A door button: the door card replaces the room card and focus
+      // lands on its first type chip.
+      await tabTo(
+          tester,
+          '${DoorChip.typeLabel(o.type)}, '
+          '${o.sideOf(room).label} wall');
+      await key(tester, LogicalKeyboardKey.enter);
+      expect(s.selection, isA<OpeningSelection>());
+      expect(focusedLabel(tester), 'Arch');
+      await key(tester, LogicalKeyboardKey.tab);
+      expect(focusedLabel(tester), 'Door');
+
+      // Remove door: the empty card's Add room takes focus.
+      await tabTo(tester, 'Remove door');
+      await key(tester, LogicalKeyboardKey.enter);
+      expect(s.selection, isNull);
+      expect(focusedLabel(tester), 'Add room');
+
+      // Add room from the empty card: focus goes to the new room's edit
+      // section, where the arrows move the new room.
+      await key(tester, LogicalKeyboardKey.enter);
+      final n = s.selectedRoom!;
+      expect(inEditSection(), isTrue, reason: focusedLabel(tester));
+      final x = s.dungeon.roomByNumber(n)!.room.x;
+      await key(tester, LogicalKeyboardKey.arrowRight);
+      expect(s.dungeon.roomByNumber(n)!.room.x, x + 1);
+
+      // Delete room, by its button and by the key: back to Add room.
+      await tabTo(tester, 'Delete room');
+      await key(tester, LogicalKeyboardKey.enter);
+      expect(s.dungeon.roomByNumber(n), isNull);
+      expect(focusedLabel(tester), 'Add room');
+      await key(tester, LogicalKeyboardKey.enter);
+      final m = s.selectedRoom!;
+      await key(tester, LogicalKeyboardKey.delete);
+      expect(s.dungeon.roomByNumber(m), isNull);
+      expect(focusedLabel(tester), 'Add room');
     });
   });
 

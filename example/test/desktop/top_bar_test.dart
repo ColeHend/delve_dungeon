@@ -216,20 +216,27 @@ void main() {
     expect(find.text('Copy share code'), findsNothing);
   });
 
-  testWidgets('tools: Select pressed, the rest disabled', (tester) async {
+  // Phase 5: the desktop tools are live (Main-Edit-Details.dc.html), so
+  // this replaces "Select pressed, the rest disabled".
+  testWidgets('tools: all seven enabled, Select pressed, hotkey tooltips',
+      (tester) async {
     final semantics = tester.ensureSemantics();
     final session = await _pump(tester);
     expect(tester.getSemantics(_label('Select')),
         containsSemantics(isSelected: true, isEnabled: true));
-    for (final t in DelveTool.values.where(_shownDisabled)) {
+    for (final t in DelveTool.values) {
       expect(tester.getSemantics(_label(t.label)),
-          containsSemantics(isSelected: false, isEnabled: false),
+          containsSemantics(isSelected: t == DelveTool.select, isEnabled: true),
+          reason: t.label);
+      expect(find.byTooltip('${t.label} (${t.hotkey})'), findsOneWidget,
           reason: t.label);
     }
-    expect(find.byTooltip('Select'), findsOneWidget);
-    expect(find.byTooltip(ToolPalette.tooltipFor(DelveTool.erase)),
-        findsOneWidget);
     expect(session.tool, DelveTool.select);
+    await tester.tap(_label('Draw room'));
+    await tester.pumpAndSettle();
+    expect(session.tool, DelveTool.drawRoom);
+    expect(tester.getSemantics(_label('Draw room')),
+        containsSemantics(isSelected: true));
     semantics.dispose();
   });
 
@@ -318,8 +325,3 @@ void main() {
         moreOrLessEquals(840 - 20 - 4, epsilon: 2));
   });
 }
-
-/// The tools the app shows disabled. Place stairs is not shown yet.
-// TODO(floors phase 5/6): drop the placeStairs exception once the host is
-// editable.
-bool _shownDisabled(DelveTool t) => !t.enabled && t != DelveTool.placeStairs;

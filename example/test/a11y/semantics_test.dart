@@ -10,6 +10,7 @@ import 'package:delve_dungeon_example/app/share_actions.dart';
 import 'package:delve_dungeon_example/desktop/editor_screen.dart';
 import 'package:delve_dungeon_example/rules/house_rules_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -225,12 +226,22 @@ void main() {
       expectNode(
           'Dungeons', containsSemantics(isSelected: true, isButton: false));
       expectNode('House rules', _button(selected: false));
+      // Phase 5: every tool is live on the desktop (the phone dock still
+      // shows them disabled), each a button with its hotkey tooltip.
       expectNode('Select', _button(selected: true));
-      for (final tool in DelveTool.values.where(_shownDisabled)) {
-        expectNode(
-            tool.label,
-            allOf(_button(enabled: false, selected: false),
-                containsSemantics(hint: 'Editing coming later')));
+      for (final tool in DelveTool.values.skip(1)) {
+        expectNode(tool.label, _button(selected: false));
+      }
+      for (final tip in const [
+        'Select (V)',
+        'Draw room (R)',
+        'Draw corridor (C)',
+        'Place door (D)',
+        'Place trap (T)',
+        'Place stairs (S)',
+        'Erase (E)',
+      ]) {
+        expect(find.byTooltip(tip), findsOneWidget, reason: tip);
       }
       expectNode('Undo', _button(enabled: false));
       expectNode('Redo', _button(enabled: false));
@@ -308,6 +319,65 @@ void main() {
                 '${room.height} squares'),
             _button(selected: room.number == session.selectedRoom));
       }
+      handle.dispose();
+    });
+
+    testWidgets('edit controls: floor tabs, room card, door card, stairs',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      final session = DungeonSession(started: true);
+      session.apply(session.params.copyWith(floors: 3));
+      await pumpDelve(tester, size: _desktop, session: session);
+
+      // Floor tabs: one choice per floor, the one showing selected.
+      for (var i = 0; i < 3; i++) {
+        expectNode('Floor ${i + 1}', _choice(i == 0));
+      }
+      session.setFloor(1);
+      await tester.pumpAndSettle();
+      expectNode('Floor 1', _choice(false));
+      expectNode('Floor 2', _choice(true));
+
+      // The room card's steppers have names of their own (the grid's
+      // fields are "Width (squares)" and "Height (squares)").
+      final room = session.dungeon.floors[1].roomsByNumber.first;
+      session.selectRoom(room.number, openRoomsTab: true);
+      await tester.pumpAndSettle();
+      expectNode(
+          'Room width (squares)', containsSemantics(value: '${room.width}'));
+      expectNode(
+          'Room height (squares)', containsSemantics(value: '${room.height}'));
+      expect(
+          find.semantics.byLabel('Width (squares)').evaluate(), hasLength(1));
+      expectNode('Kind', containsSemantics());
+      expectNode(room.kind.label, _button(selected: true));
+
+      // The door card: the current type is selected and enabled.
+      final layout = session.dungeon.floors[1];
+      final o = layout.openingsFor(room).first;
+      session.select(OpeningSelection(1, GridEdge(o.x, o.y, o.vertical)));
+      await tester.pumpAndSettle();
+      for (final t in DoorType.values) {
+        // (The map legend also says "Door"; the chips are the buttons.)
+        expectNode(DoorChip.typeLabel(t), _choice(t == o.type),
+            where: (d) => d.flagsCollection.isButton);
+      }
+      expectNode('Remove door', _button());
+
+      // Place stairs on a middle floor that has its stairs down already:
+      // Up | Down, with Up picked.
+      session.select(null);
+      session.setTool(DelveTool.placeStairs);
+      await tester.pumpAndSettle();
+      expect(session.dungeon.floors[1].stairsDown, isNotNull);
+      // (The legend names the stairs too; the choice is the button.)
+      bool isButton(SemanticsData d) => d.flagsCollection.isButton;
+      expectNode('Stairs up', _choice(true), where: isButton);
+      expectNode('Stairs down', _choice(false), where: isButton);
+      tester.semantics.tap(find.semantics.byPredicate(
+          (n) => n.label == 'Stairs down' && isButton(n.getSemanticsData())));
+      await tester.pumpAndSettle();
+      expectNode('Stairs down', _choice(true), where: isButton);
       handle.dispose();
     });
 
@@ -600,7 +670,8 @@ void main() {
   });
 }
 
-/// The tools the app shows disabled. Place stairs is not shown yet.
-// TODO(floors phase 5/6): drop the placeStairs exception once the host is
+/// The tools the phone dock shows disabled. Place stairs is not shown
+/// there yet.
+// TODO(floors phase 6): drop the placeStairs exception once the phone is
 // editable.
 bool _shownDisabled(DelveTool t) => !t.enabled && t != DelveTool.placeStairs;

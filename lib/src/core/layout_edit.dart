@@ -105,6 +105,40 @@ GridSize minGridFor(List<DungeonLayout> floors) {
   return GridSize(w, h);
 }
 
+/// The first spot on [l], scanning rows top to bottom and each row left to
+/// right, where a [w] × [h] room fits on rock: inside the grid, over no
+/// corridor and no other room. A spot with a one-square gap to every other
+/// room wins; when there is none, a spot touching another room will do.
+/// Null when nothing fits. What the "Add room" button draws with [AddRoom].
+GridRect? firstFreeRect(DungeonLayout l, int w, int h) {
+  bool free(GridRect r, int gap) {
+    if (r.x < 0 || r.y < 0 || r.right > l.width || r.bottom > l.height) {
+      return false;
+    }
+    final grown =
+        GridRect(r.x - gap, r.y - gap, r.width + 2 * gap, r.height + 2 * gap);
+    for (final room in l.rooms) {
+      if (room.rect.overlaps(grown)) return false;
+    }
+    for (var y = r.y; y < r.bottom; y++) {
+      for (var x = r.x; x < r.right; x++) {
+        if (l.cellAt(x, y) != DungeonLayout.rockCell) return false;
+      }
+    }
+    return true;
+  }
+
+  for (final gap in const [1, 0]) {
+    for (var y = 0; y + h <= l.height; y++) {
+      for (var x = 0; x + w <= l.width; x++) {
+        final r = GridRect(x, y, w, h);
+        if (free(r, gap)) return r;
+      }
+    }
+  }
+  return null;
+}
+
 /// One hand edit to a dungeon's map. Apply it with [applyEdit].
 sealed class EditOp {
   const EditOp();

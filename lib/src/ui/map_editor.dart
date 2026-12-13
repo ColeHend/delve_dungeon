@@ -70,6 +70,7 @@ class DungeonMapEditor extends StatefulWidget {
     this.semanticLabel,
     this.viewerController,
     this.viewerMaxScale = 3,
+    this.mapKey,
     required this.onEdit,
     required this.onSelect,
     this.onRefused,
@@ -128,6 +129,10 @@ class DungeonMapEditor extends StatefulWidget {
 
   /// Largest zoom two-finger zooming reaches (the viewport's `maxScale`).
   final double viewerMaxScale;
+
+  /// Key given to the [DungeonMap] the editor draws, so a host's tests can
+  /// find it.
+  final Key? mapKey;
 
   /// Called with the one edit a finished gesture makes.
   final ValueChanged<EditOp> onEdit;
@@ -774,6 +779,7 @@ class _DungeonMapEditorState extends State<DungeonMapEditor> {
     final size = Size(
         gutter.dx + _layout.width * _cell, gutter.dy + _layout.height * _cell);
     final map = DungeonMap(
+      key: w.mapKey,
       layout: w.layout,
       cellSize: w.cellSize,
       palette: w.palette,
