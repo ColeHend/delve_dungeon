@@ -1,13 +1,56 @@
 import 'dart:math' as math;
 
 import 'package:delve_dungeon/delve_dungeon.dart';
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
 
 import 'library.dart';
 import 'session.dart';
 
-/// The undo SnackBar's text.
+/// The undo SnackBar's text when only DM notes (or purposes) went.
 const kNotesCleared = 'DM notes cleared';
+
+/// The undo SnackBar's text when a new map replaced hand edits.
+const kEditsCleared = 'Map edits cleared';
+
+/// The undo SnackBar's text when a new map replaced hand edits and notes.
+const kEditsAndNotesCleared = 'Map edits and DM notes cleared';
+
+/// The undo SnackBar's text for [what], the session's
+/// [DungeonSession.lastCleared]: "Room 4 and its notes deleted", "Floor 3
+/// removed" or "Floors 3–5 removed", "Map edits and DM notes cleared",
+/// "Map edits cleared" or [kNotesCleared].
+String clearedWorkText(ClearedWork? what) {
+  if (what == null) return kNotesCleared;
+  if (what.room case final room?) return 'Room $room and its notes deleted';
+  if (what.floor case final floor?) {
+    final to = what.toFloor;
+    return to != null && to > floor
+        ? 'Floors $floor–$to removed'
+        : 'Floor $floor removed';
+  }
+  if (what.edits) return what.notes ? kEditsAndNotesCleared : kEditsCleared;
+  return kNotesCleared;
+}
+
+/// What screen readers call the undo SnackBar's action for [what]: "Undo"
+/// plus what it brings back ([kUndoNotesSemanticLabel] for notes).
+String clearedWorkUndoLabel(ClearedWork? what) {
+  if (what == null) return kUndoNotesSemanticLabel;
+  if (what.room case final room?) return 'Undo, restore room $room';
+  if (what.floor case final floor?) {
+    final to = what.toFloor;
+    return to != null && to > floor
+        ? 'Undo, restore floors $floor to $to'
+        : 'Undo, restore floor $floor';
+  }
+  if (what.edits) {
+    return what.notes
+        ? 'Undo, restore the map edits and DM notes'
+        : 'Undo, restore the map edits';
+  }
+  return kUndoNotesSemanticLabel;
+}
 
 /// The undo SnackBar's action label.
 const kUndoLabel = 'Undo';
@@ -18,11 +61,13 @@ const kUndoLabel = 'Undo';
 const kUndoNotesSemanticLabel = 'Undo, restore the DM notes';
 
 /// Shows "DM notes cleared · Undo" (Landing-Details.dc.html, "Undo after a
-/// new map"; Phone-Ways-Back.dc.html) each time a new map in place throws
-/// away DM notes or room purposes: whenever the session's
-/// [DungeonSession.notesClearedCount] goes up (Generate, the phone dice, a
-/// seed, rooms, size or grid change). Undo runs [DungeonSession.undo],
-/// which brings the old map back with its notes; the autosave then writes
+/// new map"; Phone-Ways-Back.dc.html) each time a change throws work away:
+/// whenever the session's [DungeonSession.clearedCount] goes up (Generate,
+/// the phone dice, a seed, rooms, size or grid change, a deleted room with
+/// notes, removed floors, a new map over hand edits). The text says what
+/// went ([clearedWorkText] of [DungeonSession.lastCleared]). Undo runs
+/// [DungeonSession.undo], which brings the old map back with its notes;
+/// the autosave then writes
 /// them into the open entry (or, when the entry was not saved since, finds
 /// nothing to write).
 ///
@@ -37,9 +82,9 @@ const kUndoNotesSemanticLabel = 'Undo, restore the DM notes';
 /// ([UndoNotesSnackBar.undoKey]; drawn in the content, as a kit control,
 /// because [SnackBarAction] has the stock button's 16 px padding). It
 /// grows with large text instead of clipping. It closes by itself when the map changes
-/// again (Ctrl+Z on desktop, a reroll, another dungeon opening) or the new
-/// map gets a note or purpose of its own, since Undo would then undo
-/// something else or hide the new notes; when another page (House rules)
+/// again (Ctrl+Z on desktop, a reroll, an edit, another dungeon opening) or
+/// its notes or purposes change, since Undo would then undo something
+/// else or hide the new notes; when another page (House rules)
 /// covers the route, since the messenger would show it there too; and
 /// when the route goes away. It
 /// times out like any SnackBar, except for screen reader users
@@ -90,7 +135,7 @@ class _UndoNotesSnackBarState extends State<UndoNotesSnackBar> {
     if (session == _session) return;
     _session?.removeListener(_onSession);
     _session = session..addListener(_onSession);
-    _seen = session.notesClearedCount;
+    _seen = session.clearedCount;
   }
 
   @override
@@ -110,8 +155,8 @@ class _UndoNotesSnackBarState extends State<UndoNotesSnackBar> {
 
   void _onSession() {
     final session = _session!;
-    if (session.notesClearedCount > _seen) {
-      _seen = session.notesClearedCount;
+    if (session.clearedCount > _seen) {
+      _seen = session.clearedCount;
       _show(session);
     } else if (_shown?.matches(session) == false) {
       _close();
@@ -123,7 +168,8 @@ class _UndoNotesSnackBarState extends State<UndoNotesSnackBar> {
     if (messenger == null || !mounted) return;
     if (_covered != null && !_covered!.isDismissed) return;
     final media = MediaQuery.of(context);
-    final shown = _Shown(session.params, session.resetCount);
+    final shown = _Shown.of(session);
+    final what = session.lastCleared;
     final bar = SnackBar(
       // The theme's floating margin (15, 5, 15, 10), lifted over the phone
       // map's loot peek.
@@ -135,14 +181,16 @@ class _UndoNotesSnackBarState extends State<UndoNotesSnackBar> {
         constraints: const BoxConstraints(minHeight: 48),
         child: Row(
           children: [
-            const Expanded(
+            Expanded(
               child: Padding(
-                padding: EdgeInsets.symmetric(vertical: 8),
-                child: Text(kNotesCleared),
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(clearedWorkText(what)),
               ),
             ),
             const SizedBox(width: 12),
-            _UndoButton(onTap: () => _undo(shown)),
+            _UndoButton(
+                onTap: () => _undo(shown),
+                semanticLabel: clearedWorkUndoLabel(what)),
           ],
         ),
       ),
@@ -179,17 +227,18 @@ class _UndoNotesSnackBarState extends State<UndoNotesSnackBar> {
 
 /// The SnackBar's "Undo" (Landing-Details.dc.html): 36 tall at least,
 /// padding 0 12, r12 focus ring, brass Inter 14/600 text that lightens on
-/// hover, read as [kUndoNotesSemanticLabel].
+/// hover, read as [semanticLabel] ([kUndoNotesSemanticLabel] for notes).
 class _UndoButton extends StatelessWidget {
-  const _UndoButton({required this.onTap});
+  const _UndoButton({required this.onTap, required this.semanticLabel});
 
   final VoidCallback onTap;
+  final String semanticLabel;
 
   @override
   Widget build(BuildContext context) => DelveTapTarget(
         key: UndoNotesSnackBar.undoKey,
         onTap: onTap,
-        semanticLabel: kUndoNotesSemanticLabel,
+        semanticLabel: semanticLabel,
         hoverOverlay: false,
         focusRadius: DelveRadii.controlLarge,
         builder: (context, state) => Container(
@@ -216,26 +265,45 @@ class _UndoButton extends StatelessWidget {
 /// messenger's current one, and closing it then would hide the other, so
 /// a close before it is visible waits until it is.
 class _Shown {
-  _Shown(this.params, this.resetCount);
+  _Shown.of(DungeonSession session)
+      : params = session.params,
+        floors = session.dungeon.floors,
+        step = session.historyStep,
+        resetCount = session.resetCount,
+        notes = session.notes,
+        purposes = session.purposeOverrides;
 
-  /// The map right after the notes were cleared.
+  /// The map right after the work was cleared.
   final DungeonParams params;
+
+  /// The floors then (compared by identity: any edit makes new ones).
+  final List<DungeonLayout> floors;
+
+  /// The session's history step then ([DungeonSession.historyStep]).
+  final Object step;
 
   /// The session's [DungeonSession.resetCount] then.
   final int resetCount;
+
+  /// The notes and purposes left then.
+  final Map<int, String> notes;
+  final Map<int, String> purposes;
 
   ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? controller;
   bool _visible = false;
   bool _closeWhenVisible = false;
 
   /// Whether [session] still shows the map Undo would take back, with
-  /// nothing of its own on it yet: once the new map has notes or purposes,
-  /// Undo would hide them in a redo step (and the phone has no Redo).
+  /// nothing new on it yet: after a later edit Undo would pop that edit
+  /// instead, and once the notes or purposes change Undo would hide the
+  /// change in a redo step (and the phone has no Redo).
   bool matches(DungeonSession session) =>
       session.params == params &&
+      identical(session.historyStep, step) &&
+      identical(session.dungeon.floors, floors) &&
       session.resetCount == resetCount &&
-      session.notes.isEmpty &&
-      session.purposeOverrides.isEmpty;
+      mapEquals(session.notes, notes) &&
+      mapEquals(session.purposeOverrides, purposes);
 
   void becameVisible() {
     _visible = true;

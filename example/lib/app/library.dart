@@ -24,14 +24,15 @@ typedef DebounceTimerFactory = Timer Function(
 /// library listens to the [DungeonSession] showing it and saves every
 /// change that matters ([debounce] after the last one), like a document:
 ///
-/// * only while editing (between [open], [startNew], [openShared] or
-///   [adoptSession] and [close]), and only once the dungeon is worth
-///   keeping: the session has [DungeonSession.started], or it has notes or
-///   purposes (a phone New form left alone saves nothing; widening to the
-///   desktop editor and typing a note does);
+/// * only while editing (between [open], [startNew], [startBlank],
+///   [openShared] or [adoptSession] and [close]), and only once the
+///   dungeon is worth keeping: the session has [DungeonSession.started],
+///   notes or purposes, or a custom map (a phone New form left alone saves
+///   nothing; widening to the desktop editor and typing a note or editing
+///   the map does);
 /// * only when something kept in an entry changed since the last write:
 ///   params, rules (compared with `identical`, then [sameHouseRules]),
-///   notes, purposes, map style or title. Selection, zoom, view and tab
+///   custom floors, notes, purposes, map style or title. Selection, zoom, view and tab
 ///   changes never write, and opening an entry does not bump its
 ///   [SavedDungeon.updated].
 ///
@@ -39,9 +40,9 @@ typedef DebounceTimerFactory = Timer Function(
 /// timer captures the open entry's id when it is scheduled and does
 /// nothing if another entry is open by the time it fires.
 ///
-/// Switching entries ([close], [open], [startNew], [openShared],
-/// [adoptSession]) always runs in this order, so an edit made just before
-/// the switch lands in the entry it was made in:
+/// Switching entries ([close], [open], [startNew], [startBlank],
+/// [openShared], [adoptSession]) always runs in this order, so an edit made
+/// just before the switch lands in the entry it was made in:
 ///
 /// 1. cancel the debounce timer;
 /// 2. save the open entry synchronously into [entries] and queue its
@@ -148,9 +149,10 @@ class DungeonLibrary extends ChangeNotifier {
   bool get hasPendingSave => _timer != null;
 
   /// Opens [entry] in [session]: the session is reset to the entry exactly
-  /// as it was saved (its own rules snapshot, notes, purposes, map style
-  /// and title) and is autosaved into it from now on. Saves the entry that
-  /// was open first. Does not bump [SavedDungeon.updated].
+  /// as it was saved (its own rules snapshot, custom floors, notes,
+  /// purposes, map style and title) and is autosaved into it from now on.
+  /// Saves the entry that was open first. Does not bump
+  /// [SavedDungeon.updated].
   void open(SavedDungeon entry, DungeonSession session) => _switchTo(
         session,
         openId: entry.id,
@@ -162,6 +164,8 @@ class DungeonLibrary extends ChangeNotifier {
           palette: entry.palette,
           title: entry.title,
           started: true,
+          floors: entry.floors,
+          blankOrigin: entry.blankOrigin,
         ),
       );
 
@@ -171,12 +175,17 @@ class DungeonLibrary extends ChangeNotifier {
   /// With [started] (desktop New) the entry is created at once; without
   /// (the phone form) it is created by the first save after Generate or a
   /// note. Saves the entry that was open first.
+  ///
+  /// [floors] is a custom map to start from (one layout per
+  /// [DungeonParams.floors]) and [blankOrigin] whether it is a blank one.
   void startNew(
     DungeonSession session, {
     required DungeonParams params,
     required HouseRules rules,
     MapPalette? palette,
     bool started = true,
+    List<DungeonLayout>? floors,
+    bool blankOrigin = false,
   }) =>
       _switchTo(
         session,
@@ -185,25 +194,50 @@ class DungeonLibrary extends ChangeNotifier {
           rules: rules,
           palette: palette,
           started: started,
+          floors: floors,
+          blankOrigin: blankOrigin,
         ),
       );
 
-  /// Opens a shared dungeon ([params] with the [rules] it was built with,
-  /// from a pasted share code or "Generate with these rules") in [session]
-  /// as a new entry, created at once. The entry that was open is saved
-  /// first and never overwritten. [palette] defaults to the session's.
-  void openShared(
+  /// Starts a new dungeon from a blank map in [session]
+  /// ([DungeonSession.startBlank]: [params]'s floors and grid, no rooms)
+  /// built with [rules], in [palette] (default: the session's), and
+  /// autosaves it as a new entry, created at once. Saves the entry that
+  /// was open first.
+  void startBlank(
     DungeonSession session, {
     required DungeonParams params,
     required HouseRules rules,
     MapPalette? palette,
   }) =>
-      startNew(session, params: params, rules: rules, palette: palette);
+      startNew(
+        session,
+        params: params,
+        rules: rules,
+        palette: palette,
+        floors: DungeonSession.blankFloors(params),
+        blankOrigin: true,
+      );
+
+  /// Opens a shared dungeon ([params] with the [rules] it was built with,
+  /// over the pasted map [floors] if it carried one, from a pasted share
+  /// code or "Generate with these rules") in [session] as a new entry,
+  /// created at once. The entry that was open is saved first and never
+  /// overwritten. [palette] defaults to the session's.
+  void openShared(
+    DungeonSession session, {
+    required DungeonParams params,
+    required HouseRules rules,
+    MapPalette? palette,
+    List<DungeonLayout>? floors,
+  }) =>
+      startNew(session,
+          params: params, rules: rules, palette: palette, floors: floors);
 
   /// Autosaves [session] as it is into a new entry, without resetting it.
   /// The entry is created at once if the session is already worth keeping
-  /// (started, or with notes or purposes), else by its first save. Saves
-  /// the entry that was open first.
+  /// (started, with notes or purposes, or with a custom map), else by its
+  /// first save. Saves the entry that was open first.
   void adoptSession(DungeonSession session) => _switchTo(session);
 
   /// Stops editing: saves the open entry synchronously into [entries] if
@@ -311,10 +345,13 @@ class DungeonLibrary extends ChangeNotifier {
 
   static final _copySuffix = RegExp(r' \(copy(?: \d+)?\)$');
 
-  /// The dungeon [entry] builds, for its thumbnail. Generated once per
-  /// share code and kept while an entry has that code.
-  Dungeon preview(SavedDungeon entry) => _previews.putIfAbsent(entry.code,
-      () => DungeonGenerator(rules: entry.rules).generate(entry.params));
+  /// The dungeon [entry] builds (over its custom floors, if any), for its
+  /// thumbnail. Built once per share code and kept while an entry has that
+  /// code.
+  Dungeon preview(SavedDungeon entry) => _previews.putIfAbsent(
+      entry.code,
+      () => DungeonGenerator(rules: entry.rules)
+          .build(entry.params, floors: entry.floors));
 
   /// Saves a pending change now and completes when every queued write is
   /// done. The debounce timer is cancelled synchronously, before anything
@@ -401,6 +438,8 @@ class DungeonLibrary extends ChangeNotifier {
             notes: snap.notes,
             purposes: snap.purposes,
             palette: snap.palette,
+            floors: snap.floors,
+            blankOrigin: snap.blankOrigin,
           )
         : old.copyWith(
             title: snap.title,
@@ -411,6 +450,9 @@ class DungeonLibrary extends ChangeNotifier {
             notes: snap.notes,
             purposes: snap.purposes,
             palette: snap.palette,
+            floors: snap.floors,
+            clearFloors: snap.floors == null,
+            blankOrigin: snap.blankOrigin,
           );
     _entries
       ..removeWhere((e) => e.id == saved.id)
@@ -463,10 +505,16 @@ class _Snapshot {
         purposes = s.purposeOverrides,
         palette = s.palette,
         title = s.title,
-        started = s.started;
+        started = s.started,
+        floors = s.customFloors,
+        blankOrigin = s.blankOrigin;
 
   final DungeonParams params;
   final HouseRules rules;
+
+  /// The session's custom floors, or null for a generated map.
+  final List<DungeonLayout>? floors;
+  final bool blankOrigin;
   final Map<int, String> notes;
   final Map<int, String> purposes;
   final MapPalette palette;
@@ -475,10 +523,22 @@ class _Snapshot {
   final bool started;
 
   /// Whether the session is worth saving at all.
-  bool get worthSaving => started || notes.isNotEmpty || purposes.isNotEmpty;
+  bool get worthSaving =>
+      started || notes.isNotEmpty || purposes.isNotEmpty || floors != null;
+
+  static bool _sameFloors(List<DungeonLayout>? a, List<DungeonLayout>? b) {
+    if (identical(a, b)) return true;
+    if (a == null || b == null || a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!a[i].sameAs(b[i])) return false;
+    }
+    return true;
+  }
 
   bool same(_Snapshot o) =>
       params == o.params &&
+      _sameFloors(floors, o.floors) &&
+      blankOrigin == o.blankOrigin &&
       (identical(rules, o.rules) || sameHouseRules(rules, o.rules)) &&
       mapEquals(notes, o.notes) &&
       mapEquals(purposes, o.purposes) &&

@@ -7,8 +7,8 @@ import 'prefs.dart';
 
 /// One saved dungeon on the landing screen: everything needed to open it
 /// again exactly as it was left. The dungeon itself is not stored; [params]
-/// and the [rules] it was built with rebuild it (the same pair a share code
-/// carries, see [code]).
+/// and the [rules] it was built with rebuild it, over [floors] for a
+/// hand-edited or blank map (what a share code carries, see [code]).
 ///
 /// Saved as JSON (see [toJson]) by `SavedDungeonStore`, one record per
 /// entry.
@@ -25,8 +25,11 @@ class SavedDungeon {
     Map<int, String> notes = const {},
     Map<int, String> purposes = const {},
     this.palette = MapPalette.classicBlue,
+    List<DungeonLayout>? floors,
+    this.blankOrigin = false,
   })  : notes = Map.unmodifiable(notes),
-        purposes = Map.unmodifiable(purposes);
+        purposes = Map.unmodifiable(purposes),
+        floors = floors == null ? null : List.unmodifiable(floors);
 
   /// The JSON format version of a record.
   static const version = 1;
@@ -60,16 +63,25 @@ class SavedDungeon {
   /// The map style the dungeon was last shown in.
   final MapPalette palette;
 
-  /// [params] and [rules] as a share code ([ShareCode.encode]); this is how
-  /// they are saved, so a record gets the share code's strict validation
-  /// when it is read back.
-  late final String code = ShareCode.encode(params, rules);
+  /// The hand-edited (or blank) map, one layout per floor, or null for a
+  /// map generated from [params]. Rebuild with
+  /// `DungeonGenerator(rules: rules).build(params, floors: floors)`.
+  final List<DungeonLayout>? floors;
+
+  /// Whether the map started blank (adding a floor then adds a blank one).
+  final bool blankOrigin;
+
+  /// [params], [rules] and [floors] as a share code ([ShareCode.encode]);
+  /// this is how they are saved, so a record gets the share code's strict
+  /// validation when it is read back.
+  late final String code = ShareCode.encode(params, rules, floors: floors);
 
   /// What to call the entry: [title], or the generated dungeon name.
   String get displayName => title ?? dungeonName(params.seed);
 
   /// A copy with the given fields replaced. Pass `title: null` with
-  /// [clearTitle] true to go back to the generated name.
+  /// [clearTitle] true to go back to the generated name, and [clearFloors]
+  /// true to go back to a generated map (null [floors] keeps the old ones).
   SavedDungeon copyWith({
     String? id,
     String? title,
@@ -81,6 +93,9 @@ class SavedDungeon {
     Map<int, String>? notes,
     Map<int, String>? purposes,
     MapPalette? palette,
+    List<DungeonLayout>? floors,
+    bool clearFloors = false,
+    bool? blankOrigin,
   }) =>
       SavedDungeon(
         id: id ?? this.id,
@@ -92,12 +107,15 @@ class SavedDungeon {
         notes: notes ?? this.notes,
         purposes: purposes ?? this.purposes,
         palette: palette ?? this.palette,
+        floors: clearFloors ? null : floors ?? this.floors,
+        blankOrigin: blankOrigin ?? this.blankOrigin,
       );
 
   /// The record as JSON: `{"v": 1, "id", "title"?, "created", "updated",
-  /// "code", "notes", "purposes", "palette"}`. Times are ISO 8601 in UTC,
-  /// room numbers are string keys (JSON object keys are strings) and the
-  /// palette is its [MapPalette.name].
+  /// "code", "notes", "purposes", "palette", "blank"?}`. Times are ISO 8601
+  /// in UTC, room numbers are string keys (JSON object keys are strings),
+  /// the palette is its [MapPalette.name] and `"blank": true` is written
+  /// only for a map that started blank. A custom map travels in the code.
   Map<String, Object?> toJson() => {
         'v': version,
         'id': id,
@@ -108,6 +126,7 @@ class SavedDungeon {
         'notes': {for (final e in notes.entries) '${e.key}': e.value},
         'purposes': {for (final e in purposes.entries) '${e.key}': e.value},
         'palette': palette.name,
+        if (blankOrigin) 'blank': true,
       };
 
   /// [toJson] as text.
@@ -141,6 +160,7 @@ class SavedDungeon {
         return _refuse('bad notes or purposes');
       }
       final palette = json['palette'];
+      final blank = json['blank'];
       return SavedDungeon(
         id: id,
         title: title as String?,
@@ -151,6 +171,8 @@ class SavedDungeon {
         notes: notes,
         purposes: purposes,
         palette: DelvePrefs.paletteByName(palette is String ? palette : null),
+        floors: parsed.floors,
+        blankOrigin: blank == true,
       );
     } catch (e) {
       return _refuse('$e');
@@ -205,7 +227,8 @@ class SavedDungeon {
       other.code == code &&
       mapEquals(other.notes, notes) &&
       mapEquals(other.purposes, purposes) &&
-      other.palette == palette;
+      other.palette == palette &&
+      other.blankOrigin == blankOrigin;
 
   @override
   int get hashCode => Object.hash(
@@ -216,7 +239,8 @@ class SavedDungeon {
       code,
       Object.hashAllUnordered(notes.entries.map((e) => (e.key, e.value))),
       Object.hashAllUnordered(purposes.entries.map((e) => (e.key, e.value))),
-      palette);
+      palette,
+      blankOrigin);
 
   @override
   String toString() => 'SavedDungeon($id, $displayName)';
