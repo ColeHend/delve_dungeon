@@ -182,6 +182,7 @@ class DungeonSession extends ChangeNotifier {
 
   String? _title;
   int _resetCount = 0;
+  int _newMapCount = 0;
   int _clearedCount = 0;
   ClearedWork? _lastCleared;
 
@@ -213,6 +214,13 @@ class DungeonSession extends ChangeNotifier {
   /// elsewhere (the saved map style) compare it to tell a whole new
   /// dungeon from an edit.
   int get resetCount => _resetCount;
+
+  /// How many times the map on screen has been replaced by a different
+  /// one: a new map step recorded (Generate, a seed, rooms or size change,
+  /// a pasted map) or crossed by [undo] or [redo], and every [reset]. An
+  /// edit, a floors change or a loot change leaves it alone. The phone map
+  /// compares it to put the zoom back to 1x for a new map only.
+  int get newMapCount => _newMapCount;
 
   /// How many times a change has thrown away work: notes or purposes that
   /// were not empty (a new map, a deleted room, removed floors), hand
@@ -364,6 +372,7 @@ class DungeonSession extends ChangeNotifier {
       _history.removeRange(0, _history.length - historyLimit);
     }
     _cursor = _history.length - 1;
+    if (newMap) _newMapCount++;
   }
 
   // Records the current dungeon as a step on the same map lineage as the
@@ -696,6 +705,7 @@ class DungeonSession extends ChangeNotifier {
     dungeon = generator.build(target.params, floors: target.customFloors);
     final trail = crossed.trail;
     if (mapChanged) {
+      _newMapCount++;
       _selection = null;
       _notes
         ..clear()
@@ -878,6 +888,7 @@ class DungeonSession extends ChangeNotifier {
     _title = title;
     _started = started;
     _resetCount++;
+    _newMapCount++;
     notifyListeners();
   }
 

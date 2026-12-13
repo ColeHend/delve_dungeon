@@ -4,6 +4,7 @@ import 'package:delve_dungeon/delve_dungeon.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../app/shell.dart' show usesPhoneLayout;
 import 'rules_widgets.dart';
 
 /// The modifier combinations the "Check a dungeon" Modifiers menu offers.
@@ -116,6 +117,31 @@ class CheckDungeonPanel extends StatelessWidget {
     final steps = CheckDungeonPanel.steps(rules, params);
     final floors = params.floors;
     final roomsLabel = floors > 1 ? 'Rooms per floor' : 'Rooms';
+    final phone = usesPhoneLayout(MediaQuery.sizeOf(context));
+    // Floors-Details.dc.html: 30 x 38 buttons around a mono 13 value; 26
+    // wide on desktop, where the card is narrower than the artboard's 420,
+    // so the value keeps some room. 44 x 44 on a phone.
+    final floorsStepper = DelveCompactStepper(
+      key: const ValueKey('check-floors'),
+      label: 'Floors',
+      buttonWidth: phone ? 44 : 26,
+      valueText: '$floors',
+      increasedValue: '${floors + 1}',
+      decreasedValue: '${floors - 1}',
+      decrementLabel: 'Fewer floors',
+      incrementLabel: 'More floors',
+      height: phone ? 44 : 38,
+      buttonColor: DelveColors.surfaceContainer,
+      valueStyle: DelveText.mono(13),
+      valueBorder: DelveColors.outlineStrong,
+      valueRadius: DelveRadii.toggleDesktop,
+      onDecrement: floors > 1
+          ? () => onChanged(params.copyWith(floors: floors - 1))
+          : null,
+      onIncrement: floors < DungeonParams.maxFloors
+          ? () => onChanged(params.copyWith(floors: floors + 1))
+          : null,
+    );
     // The card's header names it; a container label would read the title
     // twice.
     return Semantics(
@@ -160,35 +186,18 @@ class CheckDungeonPanel extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  // Floors-Details.dc.html: 30 x 38 buttons around a mono
-                  // 13 value; 26 wide here, where the card is narrower
-                  // than the artboard's 420, so the value keeps some room.
-                  Expanded(
-                    child: DelveCompactStepper(
-                      key: const ValueKey('check-floors'),
-                      label: 'Floors',
-                      buttonWidth: 26,
-                      valueText: '$floors',
-                      increasedValue: '${floors + 1}',
-                      decreasedValue: '${floors - 1}',
-                      decrementLabel: 'Fewer floors',
-                      incrementLabel: 'More floors',
-                      height: 38,
-                      buttonColor: DelveColors.surfaceContainer,
-                      valueStyle: DelveText.mono(13),
-                      valueBorder: DelveColors.outlineStrong,
-                      valueRadius: DelveRadii.toggleDesktop,
-                      onDecrement: floors > 1
-                          ? () => onChanged(params.copyWith(floors: floors - 1))
-                          : null,
-                      onIncrement: floors < DungeonParams.maxFloors
-                          ? () => onChanged(params.copyWith(floors: floors + 1))
-                          : null,
-                    ),
-                  ),
+                  if (!phone) ...[
+                    const SizedBox(width: 10),
+                    Expanded(child: floorsStepper),
+                  ],
                 ],
               ),
+              // On a phone the Floors stepper takes its own row, so its
+              // buttons can be full 44 x 44 touch targets.
+              if (phone) ...[
+                const SizedBox(height: 10),
+                floorsStepper,
+              ],
               const SizedBox(height: 10),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.end,

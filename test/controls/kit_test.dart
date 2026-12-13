@@ -413,7 +413,8 @@ void main() {
 
   group('ToolPalette', () {
     for (final dock in [false, true]) {
-      testWidgets('only Select can be chosen (dock: $dock)', (tester) async {
+      testWidgets('every tool can be chosen by default (dock: $dock)',
+          (tester) async {
         final picked = <DelveTool>[];
         await pumpKit(
           tester,
@@ -428,25 +429,47 @@ void main() {
           await tester.tap(find.bySemanticsLabel(tool.label),
               warnIfMissed: false);
         }
-        expect(picked, [DelveTool.select]);
+        expect(picked, DelveTool.values);
         expect(
           tester.getSemantics(find.bySemanticsLabel('Select')),
           containsSemantics(isButton: true, isSelected: true, isEnabled: true),
         );
         expect(
           tester.getSemantics(find.bySemanticsLabel('Draw room')),
-          containsSemantics(isSelected: false, isEnabled: false),
+          containsSemantics(isSelected: false, isEnabled: true),
         );
         expect(sizeOf(tester, 'Erase'),
             dock ? const Size(44, 44) : const Size(36, 34));
-        expect(ToolPalette.tooltipFor(DelveTool.erase),
-            'Erase — editing coming later');
+        expect(ToolPalette.tooltipFor(DelveTool.erase), 'Erase');
         expect(
             find.byWidgetPredicate((w) =>
-                w is Tooltip && w.message == 'Erase — editing coming later'),
-            findsOneWidget);
+                w is Tooltip && (w.message ?? '').contains('coming later')),
+            findsNothing);
       });
     }
+
+    testWidgets('perRow wraps the dock into rows (4 + 3)', (tester) async {
+      await pumpKit(
+        tester,
+        ToolPalette(
+          selected: DelveTool.select,
+          onSelected: (_) {},
+          dock: true,
+          perRow: 4,
+        ),
+        width: 400,
+      );
+      final select = tester.getRect(find.bySemanticsLabel('Select'));
+      final door = tester.getRect(find.bySemanticsLabel('Place door'));
+      final trap = tester.getRect(find.bySemanticsLabel('Place trap'));
+      final erase = tester.getRect(find.bySemanticsLabel('Erase'));
+      expect(door.top, select.top);
+      expect(trap.left, select.left);
+      expect(trap.top, select.bottom + 2);
+      expect(erase.top, trap.top);
+      // Phone-Edit-Landscape.dc.html: 4 x 44 + 3 x 2 + 2 x 4 + 2 = 192.
+      expect(tester.getSize(find.bySemanticsLabel('Map tools')).width, 192);
+    });
 
     testWidgets('trailing follows a divider', (tester) async {
       await pumpKit(

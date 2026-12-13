@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:delve_dungeon/delve_dungeon.dart';
 import 'package:flutter/material.dart';
 
+import '../app/edit_details.dart' as edit;
 import '../app/session.dart';
 import 'editor_focus.dart';
 
@@ -60,13 +61,8 @@ class MapPane extends StatefulWidget {
   /// before the user picks: down when that floor has a floor below and no
   /// stairs down yet, else up.
   static StairsDirection defaultStairsDirection(
-      Dungeon dungeon, int floorIndex) {
-    final floors = dungeon.floors;
-    final i = floorIndex.clamp(0, floors.length - 1);
-    return i < floors.length - 1 && floors[i].stairsDown == null
-        ? StairsDirection.down
-        : StairsDirection.up;
-  }
+          Dungeon dungeon, int floorIndex) =>
+      edit.defaultStairsDirection(dungeon, floorIndex);
 
   /// The hint strip's sentence for [tool] (Main-Draw.dc.html).
   static String toolHint(DelveTool tool) => switch (tool) {

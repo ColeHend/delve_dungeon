@@ -1,6 +1,7 @@
 import 'package:delve_dungeon/delve_dungeon.dart';
 import 'package:flutter/material.dart';
 
+import '../app/edit_details.dart';
 import '../app/session.dart';
 import '../app/share_actions.dart' show floorHeading;
 import 'editor_focus.dart';
@@ -56,18 +57,7 @@ class Inspector extends StatelessWidget {
   static const noSpaceRefusal = 'No free spot for a 3 × 3 room on this floor';
 
   /// Room kinds in the edit card's order (Main-Floors.dc.html).
-  static const kindOrder = [
-    RoomKind.entrance,
-    RoomKind.combat,
-    RoomKind.elite,
-    RoomKind.trap,
-    RoomKind.puzzle,
-    RoomKind.treasure,
-    RoomKind.empty,
-    RoomKind.landing,
-    RoomKind.descent,
-    RoomKind.end,
-  ];
+  static const kindOrder = roomKindOrder;
 
   /// Adds a 3 × 3 room at the first free spot on the floor on screen
   /// ([firstFreeRect]), or says why not. Returns whether it was added.
@@ -462,25 +452,15 @@ class _RoomEditSection extends StatelessWidget {
     void edit(EditOp op) => runRoomEdit(context, session, n, op);
 
     VoidCallback? resize(int dw, int dh) {
-      final r = GridRect(room.x, room.y, room.width + dw, room.height + dh);
-      if (r.width < minRoomSide || r.height < minRoomSide) return null;
-      if (roomRectRefusal(layout, r, ignoreNumber: n) != null) return null;
-      return () => edit(ResizeRoom(n, r));
+      final r = resizedRoomRect(layout, room, dw, dh);
+      return r == null ? null : () => edit(ResizeRoom(n, r));
     }
 
-    VoidCallback? move(int dx, int dy) {
-      final r = GridRect(room.x + dx, room.y + dy, room.width, room.height);
-      if (roomRectRefusal(layout, r, ignoreNumber: n, checkSize: false) !=
-          null) {
-        return null;
-      }
-      return () => edit(MoveRoom(n, dx, dy));
-    }
+    VoidCallback? move(int dx, int dy) => canMoveRoom(layout, room, dx, dy)
+        ? () => edit(MoveRoom(n, dx, dy))
+        : null;
 
-    final kinds = [
-      for (final k in Inspector.kindOrder)
-        if (kindRefusal(k, floor, count) == null || k == room.kind) k,
-    ];
+    final kinds = roomKindChoices(room, floor, count);
 
     return Container(
       key: Inspector.editSectionKey,
@@ -633,136 +613,84 @@ class _SelectionCard extends StatelessWidget {
   final DungeonSession session;
   final MapSelection selection;
 
-  static String _cell(GridPoint p) => '${columnLabel(p.x)} ${p.y + 1}';
-  static String _cellTight(GridPoint p) => '${columnLabel(p.x)}${p.y + 1}';
-
   @override
   Widget build(BuildContext context) {
-    final d = session.dungeon;
-    final count = d.floors.length;
-    void edit(int floor, EditOp op) {
+    final details = SelectionCardInfo.of(session.dungeon, selection);
+    if (details == null) return const SizedBox.shrink();
+    final floor = details.floor;
+    void edit(EditOp op) {
       session.setFloor(floor);
       runEdit(context, session, op);
     }
 
     // Remove takes the card (and the focused button) away.
-    void remove(int floor, EditOp op) {
+    void remove(EditOp op) {
       session.setFloor(floor);
       if (runEdit(context, session, op)) EditorFocus.focusCardSoon(context);
     }
 
-    late final DelveIcons icon;
-    late final String title;
-    late final String line;
-    late final String label;
+    final icon = details.icon;
+    final title = details.title;
+    final line = details.line;
+    final label = details.label;
     final body = <Widget>[];
-    switch (selection) {
-      case OpeningSelection(:final floor, :final edge):
-        final layout = d.floors[floor];
-        final opening = layout.openings[edge.key];
-        final type = opening?.type ?? DoorType.door;
-        final room = layout.roomAt(edge.after.x, edge.after.y) ??
-            layout.roomAt(edge.before.x, edge.before.y);
-        icon = DelveIcons.placeDoor;
-        label = 'Selected door';
-        title = room == null || opening == null
-            ? 'Door'
-            : 'Door · room ${room.number}, ${opening.sideOf(room).label} wall';
-        line = 'Between ${_cell(edge.before)} and ${_cell(edge.after)}';
-        body.add(Semantics(
-          container: true,
-          explicitChildNodes: true,
-          label: 'Door type',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const ExcludeSemantics(
-                child: Text('Type',
-                    style: TextStyle(fontSize: 12, color: DelveColors.muted)),
-              ),
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  for (final t in DoorType.values) ...[
-                    if (t != DoorType.values.first) const SizedBox(width: 6),
-                    Expanded(
-                      child: DelvePill(
-                        key: ValueKey('door-type-${t.name}'),
-                        label: DoorChip.typeLabel(t),
-                        selected: t == type,
-                        horizontalPadding: 0,
-                        // The current type keeps a callback so it is drawn
-                        // (and read) as an enabled, pressed choice.
-                        onTap: () {
-                          if (t != type) edit(floor, SetOpening(edge, t));
-                        },
-                      ),
+    final edge = details.door;
+    final type = details.doorType;
+    if (edge != null && type != null) {
+      body.add(Semantics(
+        container: true,
+        explicitChildNodes: true,
+        label: 'Door type',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ExcludeSemantics(
+              child: Text('Type',
+                  style: TextStyle(fontSize: 12, color: DelveColors.muted)),
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                for (final t in DoorType.values) ...[
+                  if (t != DoorType.values.first) const SizedBox(width: 6),
+                  Expanded(
+                    child: DelvePill(
+                      key: ValueKey('door-type-${t.name}'),
+                      label: DoorChip.typeLabel(t),
+                      selected: t == type,
+                      horizontalPadding: 0,
+                      // The current type keeps a callback so it is drawn
+                      // (and read) as an enabled, pressed choice.
+                      onTap: () {
+                        if (t != type) edit(SetOpening(edge, t));
+                      },
                     ),
-                  ],
+                  ),
                 ],
-              ),
-              const SizedBox(height: 8),
-              const Text('Click a door again to cycle its type',
-                  style: TextStyle(
-                      fontSize: 12, height: 1.4, color: DelveColors.muted)),
-            ],
-          ),
-        ));
-        body.add(_RedButton(
-          key: const ValueKey('remove-door'),
-          label: 'Remove door',
-          onPressed: () => remove(floor, SetOpening(edge, null)),
-        ));
-      case TrapSelection(:final floor, :final cell):
-        final room = d.floors[floor].roomAt(cell.x, cell.y);
-        icon = DelveIcons.placeTrap;
-        label = 'Selected trap';
-        title = 'Trap at ${_cellTight(cell)} · '
-            '${room == null ? 'corridor' : 'room ${room.number}'}';
-        line = 'DM view only';
-        body.add(_RedButton(
-          key: const ValueKey('remove-trap'),
-          label: 'Remove trap',
-          onPressed: () => remove(floor, ToggleTrap(cell)),
-        ));
-      case StairsSelection(:final floor, :final dir):
-        final layout = d.floors[floor];
-        final down = dir == StairsDirection.down;
-        final cell = down ? layout.stairsDown : layout.stairs;
-        final room = cell == null ? null : layout.roomAt(cell.x, cell.y);
-        final inRoom = room == null ? '' : 'room ${room.number} ';
-        icon = DelveIcons.placeStairs;
-        label = 'Selected stairs';
-        if (down) {
-          title = 'Stairs down · $inRoom→ floor ${floor + 2}';
-        } else if (floor == 0) {
-          title = 'Stairs in${room == null ? '' : ' · room ${room.number}'}';
-        } else {
-          title = 'Stairs up · from floor $floor';
-        }
-        final below = down && floor + 1 < count ? d.floors[floor + 1] : null;
-        line = [
-          if (cell != null) _cell(cell),
-          if (below != null && cell != null && below.stairs == cell)
-            'lines up with floor ${floor + 2}',
-        ].join(' · ');
-        final target = down ? floor + 1 : floor - 1;
-        if ((down || floor > 0) && target >= 0 && target < count) {
-          body.add(DelveRaisedButton(
-            key: const ValueKey('stairs-go-to-floor'),
-            label: 'Go to floor ${target + 1}',
-            onPressed: () => session.setFloor(target),
-          ));
-        }
-        body.add(_RedButton(
-          key: const ValueKey('remove-stairs'),
-          label: 'Remove stairs',
-          onPressed: () => remove(floor, RemoveStairs(dir)),
-        ));
-      case RoomSelection():
-        return const SizedBox.shrink();
+              ],
+            ),
+            const SizedBox(height: 8),
+            const Text('Click a door again to cycle its type',
+                style: TextStyle(
+                    fontSize: 12, height: 1.4, color: DelveColors.muted)),
+          ],
+        ),
+      ));
     }
+    final target = details.goToFloor;
+    if (target != null) {
+      body.add(DelveRaisedButton(
+        key: const ValueKey('stairs-go-to-floor'),
+        label: 'Go to floor ${target + 1}',
+        onPressed: () => session.setFloor(target),
+      ));
+    }
+    body.add(_RedButton(
+      key: ValueKey(details.removeKey),
+      label: details.removeLabel,
+      onPressed: () => remove(details.remove),
+    ));
 
     return Semantics(
       key: Inspector.selectionCardKey,

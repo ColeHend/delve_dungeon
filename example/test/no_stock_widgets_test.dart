@@ -7,7 +7,10 @@ import 'package:delve_dungeon_example/landing/dungeon_actions.dart';
 import 'package:delve_dungeon_example/landing/dungeon_card.dart';
 import 'package:delve_dungeon_example/landing/landing_screen.dart';
 import 'package:delve_dungeon_example/main.dart';
+import 'package:delve_dungeon_example/phone/map_screen.dart';
 import 'package:delve_dungeon_example/phone/new_dungeon_screen.dart';
+import 'package:delve_dungeon_example/phone/room_sheet.dart';
+import 'package:delve_dungeon_example/phone/selection_bar.dart';
 import 'package:delve_dungeon_example/rules/house_rules_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -124,6 +127,35 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Show coordinates'), findsOneWidget);
     check('in the More menu');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    // Phase 6 edit UI: the edit bar, the selection bar, the Room sheet's
+    // Edit room section and the Floors sheet.
+    final session =
+        DungeonScope.read(tester.element(find.byType(PhoneMapScreen)));
+    await tester.tap(find.bySemanticsLabel('Place stairs'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(PhoneMapScreen.editBarKey), findsOneWidget);
+    check('with the edit bar');
+    await tester.tap(find.byKey(PhoneMapScreen.doneKey));
+    await tester.pumpAndSettle();
+    final o = session.dungeon.layout.openings.values.first;
+    session.select(OpeningSelection(0, GridEdge(o.x, o.y, o.vertical)));
+    await tester.pumpAndSettle();
+    expect(find.byKey(PhoneSelectionBar.barKey), findsOneWidget);
+    check('with the selection bar');
+    session.selectRoom(1);
+    await tester.pumpAndSettle();
+    expect(find.byKey(PhoneRoomEditSection.sectionKey), findsOneWidget);
+    check('with Edit room');
+    session.selectRoom(null);
+    session.apply(session.params.copyWith(floors: 2));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(PhoneMapScreen.floorChipKey));
+    await tester.pumpAndSettle();
+    expect(find.text('Add floor below'), findsOneWidget);
+    check('in the Floors sheet');
     semantics.dispose();
   });
 

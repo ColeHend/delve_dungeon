@@ -416,6 +416,8 @@ class _RoomDetailState extends State<RoomDetail> {
                   _DoorButton(
                       opening: o,
                       room: room,
+                      // A phone touch target round the small chip.
+                      minHeight: 44,
                       onTap: () => widget.onDoorTap!(o)),
             ],
           ));
@@ -615,11 +617,17 @@ class _FloorTag extends StatelessWidget {
 /// A [DoorChip] that is a button: selects that door ("Door, west wall").
 class _DoorButton extends StatelessWidget {
   const _DoorButton(
-      {required this.opening, required this.room, required this.onTap});
+      {required this.opening,
+      required this.room,
+      required this.onTap,
+      this.minHeight = 0});
 
   final Opening opening;
   final Room room;
   final VoidCallback onTap;
+
+  /// The tap target's least height; the chip is centred in it.
+  final double minHeight;
 
   @override
   Widget build(BuildContext context) => DelveTapTarget(
@@ -627,8 +635,15 @@ class _DoorButton extends StatelessWidget {
         semanticLabel: '${DoorChip.typeLabel(opening.type)}, '
             '${opening.sideOf(room).label} wall',
         focusRadius: DelveRadii.small,
-        builder: (context, state) =>
-            ExcludeSemantics(child: DoorChip(opening: opening, room: room)),
+        builder: (context, state) => ConstrainedBox(
+          constraints: BoxConstraints(minHeight: minHeight),
+          child: Center(
+            widthFactor: 1,
+            heightFactor: 1,
+            child: ExcludeSemantics(
+                child: DoorChip(opening: opening, room: room)),
+          ),
+        ),
       );
 }
 

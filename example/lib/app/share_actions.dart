@@ -367,14 +367,17 @@ const double kFloorHeadingHeight = 40;
 
 /// The heading over floor [index] (0 is the top) in [saveAllFloorsPng]:
 /// "Floor 2 · rooms 9–16", "Floor 2 · room 9" or "Floor 2 · no rooms".
-String floorHeading(DungeonLayout floor, int index) {
+String floorHeading(DungeonLayout floor, int index) =>
+    'Floor ${index + 1} · ${floorRooms(floor)}';
+
+/// [floor]'s room numbers: "rooms 9–16", "room 9" or "no rooms".
+String floorRooms(DungeonLayout floor) {
   final numbers = [for (final r in floor.rooms) r.number]..sort();
-  final rooms = switch (numbers.length) {
+  return switch (numbers.length) {
     0 => 'no rooms',
     1 => 'room ${numbers.single}',
     _ => 'rooms ${numbers.first}–${numbers.last}',
   };
-  return 'Floor ${index + 1} · $rooms';
 }
 
 /// Renders floor [index] of the session's dungeon as the session shows it

@@ -690,4 +690,120 @@ void main() {
       expect(find.byType(HouseRulesScreen), findsOneWidget);
     });
   });
+
+  group('phone map editing', () {
+    Future<void> enter(WidgetTester tester) async {
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+    }
+
+    // Focus is on a control inside the phone map (not dropped onto the
+    // route's scope).
+    void expectFocusInMap() {
+      final focus = FocusManager.instance.primaryFocus;
+      expect(focus, isNotNull);
+      expect(focus, isNot(isA<FocusScopeNode>()), reason: '$focus');
+      expect(focus!.ancestors.any((n) => n.debugLabel == 'Phone map'), isTrue,
+          reason: '$focus');
+    }
+
+    testWidgets('dock, edit bar, floor chip and sheets work from the keyboard',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      final s = DungeonSession(started: true);
+      s.apply(s.params.copyWith(floors: 2));
+      await pumpDelve(tester, size: const Size(390, 844), session: s);
+
+      // A dock tool by Tab and Enter, then the edit bar's buttons.
+      await tabTo(tester, 'Draw room');
+      await enter(tester);
+      expect(s.tool, DelveTool.drawRoom);
+      final order = await tabCycle(tester);
+      // Redo is off (nothing to redo), so not a Tab stop.
+      for (final label in ['Undo', 'Done editing', 'Select']) {
+        _index(order, label);
+      }
+      // Undo that empties the history hands focus to Redo (the second
+      // Undo takes back the second floor).
+      final spot = firstFreeRect(s.dungeon.layout, 3, 3)!;
+      expect(s.edit(AddRoom(spot)), isA<EditApplied>());
+      s.selectRoom(null);
+      await tester.pumpAndSettle();
+      await tabTo(tester, 'Undo');
+      await enter(tester);
+      expect(s.canUndo, isTrue);
+      expect(focusedLabel(tester), 'Undo');
+      await enter(tester);
+      expect(s.canUndo, isFalse);
+      expect(focusedLabel(tester), 'Redo');
+      // Redo that empties the redo list hands focus back to Undo.
+      await enter(tester);
+      await enter(tester);
+      expect(s.canRedo, isFalse);
+      expect(s.dungeon.floors, hasLength(2));
+      expect(focusedLabel(tester), 'Undo');
+
+      // Done takes itself away: focus goes to the dock's Select.
+      await tabTo(tester, 'Done editing');
+      await enter(tester);
+      expect(s.tool, DelveTool.select);
+      expect(focusedLabel(tester), 'Select');
+
+      // The floor chip opens the Floors sheet; a row switches floor.
+      await tabTo(tester, 'Floor 1 of 2, change floor');
+      await enter(tester);
+      expect(find.text('Add floor below'), findsOneWidget);
+      await tabTo(tester, RegExp(r'^Floor 2, '));
+      await enter(tester);
+      expect(s.floorIndex, 1);
+
+      // The selection bar: Tab reaches its buttons; Remove moves focus
+      // back to the map rather than dropping it.
+      s.setFloor(0);
+      final trap = s.dungeon.layout.traps.first;
+      s.select(TrapSelection(0, trap));
+      await tester.pumpAndSettle();
+      await tabTo(tester, 'Close selection');
+      await tabTo(tester, RegExp(r'^Remove'));
+      await enter(tester);
+      expect(s.dungeon.layout.traps, isNot(contains(trap)));
+      expectFocusInMap();
+
+      // Delete room closes the room sheet; focus goes into the map.
+      final room = s.dungeon.layout.roomsByNumber.last;
+      s.selectRoom(room.number);
+      await tester.pumpAndSettle();
+      await tabTo(tester, 'Delete room');
+      await enter(tester);
+      expect(s.dungeon.roomByNumber(room.number), isNull);
+      expectFocusInMap();
+
+      // A door row selects the door; focus goes into the selection bar.
+      final withDoor = s.dungeon.layout.roomsByNumber.firstWhere(
+          (r) => RoomDetail.notableDoors(s.dungeon, r).isNotEmpty);
+      final door = RoomDetail.notableDoors(s.dungeon, withDoor).first;
+      s.selectRoom(withDoor.number);
+      await tester.pumpAndSettle();
+      await tabTo(tester, RegExp('^${DoorChip.typeLabel(door.type)}, '));
+      await enter(tester);
+      expect(s.selection, isA<OpeningSelection>());
+      final focus = FocusManager.instance.primaryFocus!;
+      expect(
+          focus.ancestors.any((n) => n.debugLabel == 'Phone selection bar'),
+          isTrue,
+          reason: '$focus');
+      s.select(null);
+      await tester.pumpAndSettle();
+
+      // Remove floor 2 takes the floor chip away; focus goes into the map.
+      await tabTo(tester, 'Floor 1 of 2, change floor');
+      await enter(tester);
+      await tabTo(tester, RegExp(r'^Remove floor 2'));
+      await enter(tester);
+      expect(s.dungeon.floors, hasLength(1));
+      expect(find.byKey(const ValueKey('phone-floor-chip')), findsNothing);
+      expectFocusInMap();
+      semantics.dispose();
+    });
+  });
 }

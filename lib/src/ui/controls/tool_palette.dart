@@ -25,11 +25,16 @@ extension DelveToolIcon on DelveTool {
 /// Desktop: padding 3, r10, #131924, #232C3D border, gap 2, 36 x 34 r8
 /// buttons with 18 px icons. Dock: padding 4, r16, 44 px r12 buttons with
 /// 20 px icons. Resting icons #A3ADBF; the selected tool sits on #232C3D
-/// with a brass icon. Tools not in [enabledTools] are drawn at opacity .45
-/// and say "<Label> — editing coming later".
+/// with a brass icon. Tools not in [enabledTools] are drawn disabled, at
+/// opacity .45.
+///
+/// With [perRow] the buttons wrap into rows of that many (the phone's
+/// landscape side column, Phone-Edit-Landscape.dc.html: a 4 + 3 dock); the
+/// track keeps its padding and fill around the rows.
 class ToolPalette extends StatelessWidget {
-  /// A palette of [tools] (every [DelveTool] by default). [trailing] (Undo /
-  /// Redo on desktop) follows a 1 x 20 #2E3950 divider.
+  /// A palette of [tools] (every [DelveTool] by default), all of them
+  /// enabled unless [enabledTools] says otherwise. [trailing] (Undo / Redo
+  /// on desktop) follows a 1 x 20 #2E3950 divider.
   const ToolPalette({
     super.key,
     required this.selected,
@@ -37,9 +42,21 @@ class ToolPalette extends StatelessWidget {
     this.dock = false,
     this.trailing,
     this.tools = DelveTool.values,
-    this.enabledTools = const {DelveTool.select},
+    this.enabledTools = allTools,
     this.showHotkeys = false,
-  });
+    this.perRow,
+  }) : assert(perRow == null || perRow > 0);
+
+  /// Every tool: the default [enabledTools].
+  static const allTools = {
+    DelveTool.select,
+    DelveTool.drawRoom,
+    DelveTool.drawCorridor,
+    DelveTool.placeDoor,
+    DelveTool.placeTrap,
+    DelveTool.placeStairs,
+    DelveTool.erase,
+  };
 
   final DelveTool selected;
   final ValueChanged<DelveTool> onSelected;
@@ -56,37 +73,60 @@ class ToolPalette extends StatelessWidget {
   /// (Main-Edit-Details.dc.html).
   final bool showHotkeys;
 
-  /// Tooltip of a tool button: its label (with its hotkey when
-  /// [showHotkeys]), or that it is not ready yet.
-  static String tooltipFor(
-    DelveTool tool, {
-    Set<DelveTool> enabledTools = const {DelveTool.select},
-    bool showHotkeys = false,
-  }) {
-    if (!enabledTools.contains(tool)) {
-      return '${tool.label} — editing coming later';
-    }
-    return showHotkeys ? '${tool.label} (${tool.hotkey})' : tool.label;
-  }
+  /// How many buttons go on a row before the next row starts; null keeps
+  /// them on one row. [trailing] is not shown in rows.
+  final int? perRow;
+
+  /// Tooltip of a tool button: its label, with its hotkey when
+  /// [showHotkeys].
+  static String tooltipFor(DelveTool tool, {bool showHotkeys = false}) =>
+      showHotkeys ? '${tool.label} (${tool.hotkey})' : tool.label;
 
   @override
   Widget build(BuildContext context) {
-    final children = <Widget>[];
-    for (final tool in tools) {
-      final enabled = enabledTools.contains(tool);
-      if (children.isNotEmpty) children.add(const SizedBox(width: 2));
-      children.add(DelveIconButton(
-        icon: DelveIcon(tool.icon),
-        tooltip: tooltipFor(tool,
-            enabledTools: enabledTools, showHotkeys: showHotkeys),
-        semanticLabel: tool.label,
-        semanticHint: enabled ? null : 'Editing coming later',
-        size: dock ? DelveIconButtonSize.dock : DelveIconButtonSize.toolbar,
-        color: DelveColors.onSurfaceVariant,
-        selected: tool == selected,
-        selectable: true,
-        onPressed: enabled ? () => onSelected(tool) : null,
+    final buttons = <Widget>[
+      for (final tool in tools)
+        DelveIconButton(
+          icon: DelveIcon(tool.icon),
+          tooltip: enabledTools.contains(tool)
+              ? tooltipFor(tool, showHotkeys: showHotkeys)
+              : tool.label,
+          semanticLabel: tool.label,
+          size: dock ? DelveIconButtonSize.dock : DelveIconButtonSize.toolbar,
+          color: DelveColors.onSurfaceVariant,
+          selected: tool == selected,
+          selectable: true,
+          onPressed:
+              enabledTools.contains(tool) ? () => onSelected(tool) : null,
+        ),
+    ];
+    final rows = perRow;
+    if (rows != null && rows < buttons.length) {
+      // Phone-Edit-Landscape.dc.html: `flex-wrap: wrap; gap: 2px` in a box
+      // [rows] buttons wide.
+      return _track(Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (var i = 0; i < buttons.length; i += rows) ...[
+            if (i > 0) const SizedBox(height: 2),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var j = i; j < buttons.length && j < i + rows; j++) ...[
+                  if (j > i) const SizedBox(width: 2),
+                  buttons[j],
+                ],
+              ],
+            ),
+          ],
+        ],
       ));
+    }
+    final children = <Widget>[];
+    for (final b in buttons) {
+      if (children.isNotEmpty) children.add(const SizedBox(width: 2));
+      children.add(b);
     }
     if (trailing != null) {
       children
@@ -100,20 +140,22 @@ class ToolPalette extends StatelessWidget {
         ..add(const SizedBox(width: 2))
         ..add(trailing!);
     }
-    return Semantics(
-      container: true,
-      explicitChildNodes: true,
-      label: 'Map tools',
-      child: Container(
-        padding: EdgeInsets.all(dock ? 4 : 3),
-        decoration: BoxDecoration(
-          color: DelveColors.surface,
-          borderRadius: BorderRadius.circular(
-              dock ? DelveRadii.cardLarge : DelveRadii.control),
-          border: Border.all(color: DelveColors.outline),
-        ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: children),
-      ),
-    );
+    return _track(Row(mainAxisSize: MainAxisSize.min, children: children));
   }
+
+  Widget _track(Widget child) => Semantics(
+        container: true,
+        explicitChildNodes: true,
+        label: 'Map tools',
+        child: Container(
+          padding: EdgeInsets.all(dock ? 4 : 3),
+          decoration: BoxDecoration(
+            color: DelveColors.surface,
+            borderRadius: BorderRadius.circular(
+                dock ? DelveRadii.cardLarge : DelveRadii.control),
+            border: Border.all(color: DelveColors.outline),
+          ),
+          child: child,
+        ),
+      );
 }

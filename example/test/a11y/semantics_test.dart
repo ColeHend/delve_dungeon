@@ -132,12 +132,10 @@ void main() {
                 hasTapAction: true,
                 isFocusable: true));
       }
+      // Phase 6: the dock is live, every tool an enabled button.
       expectNode('Select', _button(selected: true));
-      for (final tool in DelveTool.values.where(_shownDisabled)) {
-        expectNode(
-            tool.label,
-            allOf(_button(enabled: false, selected: false),
-                containsSemantics(hint: 'Editing coming later')));
+      for (final tool in DelveTool.values.skip(1)) {
+        expectNode(tool.label, _button(selected: false));
       }
       expectNode('Open loot sheet', _button());
       expect(semanticsNode('Open loot sheet').value, startsWith('Score '));
@@ -226,8 +224,8 @@ void main() {
       expectNode(
           'Dungeons', containsSemantics(isSelected: true, isButton: false));
       expectNode('House rules', _button(selected: false));
-      // Phase 5: every tool is live on the desktop (the phone dock still
-      // shows them disabled), each a button with its hotkey tooltip.
+      // Phase 5: every tool is live on the desktop, each a button with its
+      // hotkey tooltip.
       expectNode('Select', _button(selected: true));
       for (final tool in DelveTool.values.skip(1)) {
         expectNode(tool.label, _button(selected: false));
@@ -669,9 +667,3 @@ void main() {
     });
   });
 }
-
-/// The tools the phone dock shows disabled. Place stairs is not shown
-/// there yet.
-// TODO(floors phase 6): drop the placeStairs exception once the phone is
-// editable.
-bool _shownDisabled(DelveTool t) => !t.enabled && t != DelveTool.placeStairs;

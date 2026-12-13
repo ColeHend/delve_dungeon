@@ -198,20 +198,14 @@ void main() {
       expect(DelveTool.placeStairs.icon, DelveIcons.placeStairs);
     });
 
-    test('tooltips: hotkeys when enabled and shown, else coming later', () {
-      const all = {...DelveTool.values};
-      expect(ToolPalette.tooltipFor(DelveTool.drawRoom),
-          'Draw room — editing coming later');
-      expect(ToolPalette.tooltipFor(DelveTool.drawRoom, enabledTools: all),
-          'Draw room');
-      expect(
-          ToolPalette.tooltipFor(DelveTool.drawRoom,
-              enabledTools: all, showHotkeys: true),
+    test('tooltips: the label, with the hotkey when shown', () {
+      expect(ToolPalette.tooltipFor(DelveTool.drawRoom), 'Draw room');
+      expect(ToolPalette.tooltipFor(DelveTool.drawRoom, showHotkeys: true),
           'Draw room (R)');
       expect(ToolPalette.tooltipFor(DelveTool.select, showHotkeys: true),
           'Select (V)');
       expect(ToolPalette.tooltipFor(DelveTool.erase, showHotkeys: true),
-          'Erase — editing coming later');
+          'Erase (E)');
     });
 
     testWidgets('enabledTools and tools pick what shows and works',
@@ -241,7 +235,8 @@ void main() {
       }
       expect(picked, [DelveTool.select, DelveTool.placeStairs]);
       expect(find.byTooltip('Place stairs (S)'), findsOneWidget);
-      expect(find.byTooltip('Erase — editing coming later'), findsOneWidget);
+      // A tool left out of enabledTools shows its plain label.
+      expect(find.byTooltip('Erase'), findsOneWidget);
     });
   });
 }
