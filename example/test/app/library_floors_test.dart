@@ -172,6 +172,37 @@ void main() {
         isTrue);
   });
 
+  test(
+      'a blank map\'s share code opens blank elsewhere: Floors + adds an '
+      'empty floor', () async {
+    final source = DungeonSession(started: true)
+      ..startBlank(const DungeonParams(gridWidth: 20, gridHeight: 20));
+    source.edit(const AddRoom(GridRect(2, 2, 3, 3)));
+    final code = ShareCode.encode(source.params, source.rules,
+        floors: source.dungeon.floors, blank: source.blankOrigin);
+    final shared = ShareCode.parse(code)! as ShareCodeContent;
+    expect(shared.blank, isTrue);
+    library.openShared(session,
+        params: shared.params,
+        rules: shared.rules,
+        floors: shared.floors,
+        blankOrigin: shared.blank);
+    expect(session.blankOrigin, isTrue);
+    session.apply(session.params.copyWith(floors: 2));
+    expect(session.dungeon.floors, hasLength(2));
+    expect(session.dungeon.floors[1].rooms, isEmpty);
+    await library.flush();
+    expect(library.entries.single.blankOrigin, isTrue);
+
+    // In the app without a library, a paste loads into the session.
+    final other = DungeonSession(started: true)
+      ..loadShared(shared.params,
+          floors: shared.floors, blankOrigin: shared.blank);
+    expect(other.blankOrigin, isTrue);
+    other.undo();
+    expect(other.blankOrigin, isFalse);
+  });
+
   group('SavedDungeon', () {
     final now = DateTime(2026, 12, 12, 10);
     SavedDungeon entry({List<DungeonLayout>? floors, bool blank = false}) =>

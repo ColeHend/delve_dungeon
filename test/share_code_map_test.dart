@@ -147,6 +147,22 @@ void main() {
       expect(c.rules, edited);
     });
 
+    test('a map that started blank says so; nothing else does', () {
+      final d = customDungeon([baseFloor()]);
+      final code =
+          ShareCode.encode(d.params, rules, floors: d.floors, blank: true);
+      expect(decode(code).keys, ['v', 'params', 'rules', 'map', 'blank']);
+      expect(decode(code)['blank'], isTrue);
+      final c = ShareCode.parse(code)! as ShareCodeContent;
+      expect(c.blank, isTrue);
+      expectSameFloors(c.floors!, d.floors);
+      expect(roundTrip(d).blank, isFalse);
+      // Without a map there is nothing to mark.
+      const p = DungeonParams(floors: 2);
+      expect(
+          ShareCode.encode(p, rules, blank: true), ShareCode.encode(p, rules));
+    });
+
     test('codes without a map are unchanged', () {
       const p = DungeonParams();
       final plain = ShareCode.encode(p, rules);
@@ -181,6 +197,21 @@ void main() {
       ]);
       return decode(ShareCode.encode(d.params, rules, floors: d.floors));
     }
+
+    test('"blank" must be a bool and come with a map', () {
+      final yes = valid()..['blank'] = true;
+      expect((ShareCode.parse(encodeJson(yes))! as ShareCodeContent).blank,
+          isTrue);
+      final no = valid()..['blank'] = false;
+      expect((ShareCode.parse(encodeJson(no))! as ShareCodeContent).blank,
+          isFalse);
+      expect(ShareCode.parse(encodeJson(valid()..['blank'] = 1)), isNull);
+      expect(ShareCode.parse(encodeJson(valid()..['blank'] = 'true')), isNull);
+      final noMap = valid()
+        ..remove('map')
+        ..['blank'] = true;
+      expect(ShareCode.parse(encodeJson(noMap)), isNull);
+    });
 
     test('the valid map parses', () {
       final c = ShareCode.parse(encodeJson(valid()))! as ShareCodeContent;
@@ -262,8 +293,7 @@ void main() {
       'an opening with v true': (j) =>
           _openings(j, 0)[0] = [6, 3, true, 'arch'],
       'an opening with v 1.0': (j) => _openings(j, 0)[0] = [6, 3, 1.0, 'arch'],
-      'a fractional opening x': (j) =>
-          _openings(j, 0)[0] = [6.5, 3, 1, 'arch'],
+      'a fractional opening x': (j) => _openings(j, 0)[0] = [6.5, 3, 1, 'arch'],
       'an unknown door type': (j) => _openings(j, 0)[0] = [6, 3, 1, 'portal'],
       'an opening twice': (j) => _openings(j, 0).add([6, 3, 1, 'door']),
       'a short opening': (j) => _openings(j, 0)[0] = [6, 3, 1],

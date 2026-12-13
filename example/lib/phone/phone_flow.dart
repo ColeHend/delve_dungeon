@@ -62,11 +62,13 @@ class _PhoneFlowState extends State<PhoneFlow> {
   }
 
   // "Start with a blank map": a new entry on an empty grid with the
-  // form's grid and floors (or, without a library, the session itself).
+  // form's grid and floors (or, without a library, the session itself),
+  // and a fresh seed, so its generated name is its own.
   void _startBlank(DungeonParams draft) {
     final session = DungeonScope.read(context);
     final library = DungeonLibraryScope.read(context);
-    final params = draft.copyWith(lootNonce: 0);
+    final params =
+        draft.copyWith(seed: DungeonGenerator.randomSeed(), lootNonce: 0);
     if (library != null) {
       library.startBlank(session,
           params: params, rules: session.rules, palette: session.palette);

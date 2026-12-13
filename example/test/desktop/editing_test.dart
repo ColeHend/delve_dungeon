@@ -103,6 +103,24 @@ void main() {
       expect(find.text('Stairs down'), findsNothing);
     });
 
+    testWidgets('the boss skull shows only on the final room\'s floor',
+        (tester) async {
+      final s = await _pump(tester, session: _floors(2));
+      expect(s.params.showsBossMarker, isTrue);
+      DungeonMap map() => tester.widget<DungeonMap>(find.byKey(MapPane.mapKey));
+      // Floor 1 without its stairs down has no end room of its own.
+      expect(
+          s.edit(const RemoveStairs(StairsDirection.down)), isA<EditApplied>());
+      await tester.pumpAndSettle();
+      expect(s.floorIndex, 0);
+      expect(s.dungeon.floors[0].stairsDown, isNull);
+      expect(map().showBossMarker, isFalse);
+      expect(map().bossRoomNumber, isNull);
+      await _tap(tester, find.text('Floor 2'));
+      expect(map().showBossMarker, isTrue);
+      expect(map().bossRoomNumber, s.dungeon.finalRoom!.number);
+    });
+
     testWidgets('Floors stepper adds and removes floors, generated and custom',
         (tester) async {
       final s = await _pump(tester);
@@ -216,6 +234,14 @@ void main() {
       expect(find.byKey(MapPane.stairsDirectionKey), findsOneWidget);
       DungeonMapEditor editor() =>
           tester.widget<DungeonMapEditor>(find.byKey(MapPane.editorKey));
+      expect(editor().stairsDirection, StairsDirection.down);
+      // Placing the stairs down keeps Down for the next tap (it moves them
+      // rather than the way in).
+      final room = s.dungeon.layout.rooms.first;
+      expect(s.edit(SetStairs(GridPoint(room.x, room.y), StairsDirection.down)),
+          isA<EditApplied>());
+      await tester.pumpAndSettle();
+      expect(s.dungeon.layout.stairsDown, isNotNull);
       expect(editor().stairsDirection, StairsDirection.down);
       await _tap(tester, find.text('Up'));
       expect(editor().stairsDirection, StairsDirection.up);
@@ -360,6 +386,50 @@ void main() {
       await _tap(tester, find.byKey(const ValueKey('remove-door')));
       expect(s.dungeon.layout.openings.containsKey(o.key), isFalse);
       expect(s.selection, isNull);
+    });
+
+    testWidgets(
+        'the Players view only selects: no handles, drags, keys, type chips '
+        'or Remove', (tester) async {
+      final s = await _pump(tester);
+      final layout = s.dungeon.layout;
+      final room = layout.roomsByNumber
+          .firstWhere((r) => layout.openingsFor(r).isNotEmpty);
+      final n = room.number;
+      // Select the room on the map (focusing it), then switch views.
+      await tester.tapAt(_cell(tester, room.x + 1, room.y + 1),
+          kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(s.selectedRoom, n);
+      s.setView(MapView.players);
+      await tester.pumpAndSettle();
+      final overlay = tester
+          .widgetList<CustomPaint>(find.descendant(
+              of: find.byKey(MapPane.editorKey),
+              matching: find.byType(CustomPaint)))
+          .map((c) => c.painter)
+          .whereType<EditOverlayPainter>()
+          .single;
+      expect(overlay.showHandles, isFalse);
+      final rect = s.dungeon.roomByNumber(n)!.room.rect;
+      await _mouseDrag(tester, _cell(tester, room.x + 1, room.y + 1),
+          _cell(tester, room.x + 3, room.y + 1));
+      expect(s.dungeon.roomByNumber(n)!.room.rect, rect);
+      expect(s.canUndo, isFalse);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.pumpAndSettle();
+      expect(s.dungeon.roomByNumber(n)!.room.rect, rect);
+      expect(s.canUndo, isFalse);
+
+      // A door's card: what it is, but no type chips or Remove.
+      final o =
+          layout.openingsFor(room).firstWhere((o) => o.type != DoorType.secret);
+      s.select(OpeningSelection(0, GridEdge(o.x, o.y, o.vertical)));
+      await tester.pumpAndSettle();
+      expect(find.byKey(Inspector.selectionCardKey), findsOneWidget);
+      expect(find.byKey(ValueKey('door-type-${o.type.name}')), findsNothing);
+      expect(find.byKey(const ValueKey('remove-door')), findsNothing);
     });
 
     testWidgets('trap card names the square; Remove trap', (tester) async {

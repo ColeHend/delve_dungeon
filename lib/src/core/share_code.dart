@@ -16,7 +16,10 @@ sealed class ParsedShare {
 final class ShareCodeContent extends ParsedShare {
   /// Creates the decoded content of a share code.
   const ShareCodeContent(
-      {required this.params, required this.rules, this.floors});
+      {required this.params,
+      required this.rules,
+      this.floors,
+      this.blank = false});
 
   /// The generator settings, seed and loot nonce included.
   final DungeonParams params;
@@ -29,6 +32,10 @@ final class ShareCodeContent extends ParsedShare {
   /// [params]. Rebuild with `DungeonGenerator(rules: rules).build(params,
   /// floors: floors)`.
   final List<DungeonLayout>? floors;
+
+  /// Whether the sender's map started blank, so floors added to it start
+  /// empty too. Only ever true with [floors].
+  final bool blank;
 }
 
 /// A seed on its own ("77FB·FDAE", "77fbfdae" or decimal "2013003182").
@@ -67,6 +74,9 @@ final class BareSeed extends ParsedShare {
 ///   edge and 0 for a horizontal one, type as the [DoorType] name;
 /// - `"traps"`: `[[x, y], …]`;
 /// - `"stairs"` and `"down"`: `[x, y]` or null.
+///
+/// A custom map that started blank also writes `"blank":true` beside
+/// `"map"` (never without it), so floors added after a paste start empty.
 abstract final class ShareCode {
   /// Marks text as a version 1 share code. Matched case-insensitively.
   static const prefix = 'DELVE1.';
@@ -92,9 +102,11 @@ abstract final class ShareCode {
   /// Encodes [params] and [rules] as a share code: [prefix] for one floor,
   /// [prefix2] for several. Pass a custom dungeon's [floors] (one per
   /// [DungeonParams.floors]) to carry its map; that is always a [prefix2]
-  /// code, even for one floor.
+  /// code, even for one floor. [blank] marks such a map as one that
+  /// started blank ([ShareCodeContent.blank]); it is ignored without
+  /// [floors].
   static String encode(DungeonParams params, HouseRules rules,
-      {List<DungeonLayout>? floors}) {
+      {List<DungeonLayout>? floors, bool blank = false}) {
     assert(floors == null || floors.length == params.floors,
         'params.floors (${params.floors}) must match ${floors.length} floors');
     final v1 = params.floors == 1 && floors == null;
@@ -106,6 +118,7 @@ abstract final class ShareCode {
           v1 ? params.toJson() : {...params.toJson(), 'floors': params.floors},
       'rules': rules.toJson(),
       if (floors != null) 'map': [for (final f in floors) _floorJson(f)],
+      if (floors != null && blank) 'blank': true,
     });
     final body = base64Url.encode(utf8.encode(json)).replaceAll('=', '');
     return '${v1 ? prefix : prefix2}$body';
@@ -212,12 +225,19 @@ abstract final class ShareCode {
     // Rules this app could not have written (runaway item counts, ranges
     // running backwards) are refused like out-of-range params.
     if (rules.validate().isNotEmpty) return null;
+    // "blank" only ever comes with a map, as a bool.
+    final blank = decoded['blank'];
+    if (decoded.containsKey('blank') &&
+        (blank is! bool || !decoded.containsKey('map'))) {
+      return null;
+    }
     if (!decoded.containsKey('map')) {
       return ShareCodeContent(params: params, rules: rules);
     }
     final map = _readMap(decoded['map'], params);
     if (map == null) return null;
-    return ShareCodeContent(params: params, rules: rules, floors: map);
+    return ShareCodeContent(
+        params: params, rules: rules, floors: map, blank: blank == true);
   }
 
   static const _floorKeys = {

@@ -104,6 +104,12 @@ class UndoNotesSnackBar extends StatefulWidget {
   /// Key of the SnackBar's Undo action.
   static const undoKey = ValueKey('undo-notes-cleared');
 
+  /// Whether the cleared-work SnackBar shows for changes made under
+  /// [context] (an [UndoNotesSnackBar] is above it: the landing's dungeon
+  /// route). Announcements its text already carries are skipped then.
+  static bool isAbove(BuildContext context) =>
+      context.findAncestorWidgetOfExactType<UndoNotesSnackBar>() != null;
+
   @override
   State<UndoNotesSnackBar> createState() => _UndoNotesSnackBarState();
 }

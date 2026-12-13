@@ -46,8 +46,10 @@ class PhoneSelectionBar extends StatelessWidget {
     final edge = info.door;
     final type = info.doorType;
     final target = info.goToFloor;
+    // Map edits, so DM view only (as the Room sheet's Edit room).
+    final dm = session.view == MapView.dm;
     final Widget? second;
-    if (edge != null && type != null) {
+    if (dm && edge != null && type != null) {
       second = Padding(
         padding: const EdgeInsets.only(right: 8),
         child: Semantics(
@@ -135,19 +137,21 @@ class PhoneSelectionBar extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(width: 4),
-                _TextButton(
-                  key: removeKey,
-                  label: 'Remove',
-                  semanticLabel: info.removeLabel,
-                  color: DelveColors.danger,
-                  onPressed: () {
-                    session.setFloor(floor);
-                    if (runEdit(context, session, info.remove)) {
-                      _focusMap(context);
-                    }
-                  },
-                ),
+                if (dm) ...[
+                  const SizedBox(width: 4),
+                  _TextButton(
+                    key: removeKey,
+                    label: 'Remove',
+                    semanticLabel: info.removeLabel,
+                    color: DelveColors.danger,
+                    onPressed: () {
+                      session.setFloor(floor);
+                      if (runEdit(context, session, info.remove)) {
+                        _focusMap(context);
+                      }
+                    },
+                  ),
+                ],
                 const SizedBox(width: 4),
                 DelveIconButton(
                   icon: const DelveIcon(DelveIcons.close),

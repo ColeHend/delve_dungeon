@@ -117,6 +117,25 @@ void main() {
       expect(identical(editor.layout, s.dungeon.floors[1]), isTrue);
     });
 
+    testWidgets('the boss skull shows only on the final room\'s floor',
+        (tester) async {
+      final s = await pumpDelve(tester,
+          size: const Size(390, 844), session: _floors(2));
+      expect(s.params.showsBossMarker, isTrue);
+      DungeonMap map() =>
+          tester.widget<DungeonMap>(find.byKey(PhoneMapScreen.dungeonMapKey));
+      // Floor 1 without its stairs down has no end room of its own.
+      expect(
+          s.edit(const RemoveStairs(StairsDirection.down)), isA<EditApplied>());
+      await tester.pumpAndSettle();
+      expect(s.floorIndex, 0);
+      expect(map().showBossMarker, isFalse);
+      s.setFloor(1);
+      await tester.pumpAndSettle();
+      expect(map().showBossMarker, isTrue);
+      expect(map().bossRoomNumber, s.dungeon.finalRoom!.number);
+    });
+
     testWidgets('Add floor below and Remove floor N', (tester) async {
       final s = await pumpDelve(tester,
           size: const Size(390, 844), session: _floors(2));
@@ -276,11 +295,11 @@ void main() {
       // Two fingers moving together pan the zoomed map.
       final zoom = _zoom(tester);
       final from = _viewer(tester).value.getTranslation();
-      final c = await tester.startGesture(centre - const Offset(20, 0),
-          pointer: 3);
+      final c =
+          await tester.startGesture(centre - const Offset(20, 0), pointer: 3);
       await tester.pump();
-      final d = await tester.startGesture(centre + const Offset(20, 0),
-          pointer: 4);
+      final d =
+          await tester.startGesture(centre + const Offset(20, 0), pointer: 4);
       await tester.pump();
       for (var i = 1; i <= 6; i++) {
         await c.moveTo(centre - const Offset(20, 0) + Offset(i * 8.0, i * 8.0));
@@ -312,8 +331,8 @@ void main() {
       expect(s.dungeon.layout.roomByNumber(1).rect, const GridRect(1, 1, 4, 5));
       expect(_zoom(tester), 2);
       // The edit kept the editor (and the room focus targets in it).
-      expect(identical(tester.state(find.byKey(PhoneMapScreen.editorKey)),
-              editor),
+      expect(
+          identical(tester.state(find.byKey(PhoneMapScreen.editorKey)), editor),
           isTrue);
     });
 
@@ -329,8 +348,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(_zoom(tester), 2);
       // Not remounted by the edit (no ObjectKey(layout) on the map).
-      expect(identical(tester.state(find.byKey(PhoneMapScreen.editorKey)),
-              editor),
+      expect(
+          identical(tester.state(find.byKey(PhoneMapScreen.editorKey)), editor),
           isTrue);
       s.setTool(DelveTool.drawRoom);
       await tester.pumpAndSettle();
@@ -499,8 +518,8 @@ void main() {
       s.setTool(DelveTool.drawRoom);
       s.selectRoom(room.number);
       await tester.pumpAndSettle();
-      expect(tester.getSize(_label(name).first).height,
-          greaterThanOrEqualTo(44));
+      expect(
+          tester.getSize(_label(name).first).height, greaterThanOrEqualTo(44));
       await _tap(tester, _label(name).first);
       expect(s.tool, DelveTool.select);
       expect(s.selection, OpeningSelection(0, GridEdge(o.x, o.y, o.vertical)));
@@ -559,12 +578,12 @@ void main() {
       expect(cancelRect.width / applyRect.width, closeTo(1 / 1.4, 0.02));
       expect(cancelRect.height, 52);
       expect(applyRect.height, 52);
-      final label = tester.getRect(
-          find.descendant(of: cancel, matching: find.text('Cancel')));
+      final label = tester
+          .getRect(find.descendant(of: cancel, matching: find.text('Cancel')));
       expect(label.width, greaterThan(30));
       expect(cancelRect.contains(label.center), isTrue);
-      expect(find.text('Squares, 10–60 · 25 × 25 = 125 × 125 ft'),
-          findsOneWidget);
+      expect(
+          find.text('Squares, 10–60 · 25 × 25 = 125 × 125 ft'), findsOneWidget);
       final apply = find.byKey(GridSheet.applyKey);
       bool applyOn() =>
           tester.widget<DelvePrimaryButton>(apply).onPressed != null;
@@ -588,8 +607,8 @@ void main() {
       await tester.pump();
       expect(applyOn(), isTrue);
       expect(s.params.gridWidth, 25, reason: 'no change until Apply');
-      expect(find.text('Squares, 10–60 · 30 × 25 = 150 × 125 ft'),
-          findsOneWidget);
+      expect(
+          find.text('Squares, 10–60 · 30 × 25 = 150 × 125 ft'), findsOneWidget);
 
       // Cancel drops the draft.
       await _tap(tester, find.byKey(GridSheet.cancelKey));
@@ -626,6 +645,28 @@ void main() {
       await _tap(tester, _label('More actions'));
       await _tap(tester, find.byKey(MoreMenu.renumberKey));
       expect(numbers(), [for (var i = 1; i < n; i++) i]);
+    });
+
+    testWidgets(
+        'Add room adds a room without a drag; it and Renumber are DM view '
+        'only, Renumber only with rooms', (tester) async {
+      final s = await pumpDelve(tester, size: const Size(390, 844));
+      s.startBlank(s.params.copyWith(gridWidth: 25, gridHeight: 25));
+      await tester.pumpAndSettle();
+      await _tap(tester, _label('More actions'));
+      expect(find.byKey(MoreMenu.renumberKey), findsNothing,
+          reason: 'no rooms to number');
+      await _tap(tester, find.byKey(MoreMenu.addRoomKey));
+      expect(s.dungeon.totalRooms, 1);
+      expect(s.selectedRoom, s.dungeon.layout.rooms.single.number);
+      expect(s.canUndo, isTrue);
+
+      s.select(null);
+      s.setView(MapView.players);
+      await tester.pumpAndSettle();
+      await _tap(tester, _label('More actions'));
+      expect(find.byKey(MoreMenu.addRoomKey), findsNothing);
+      expect(find.byKey(MoreMenu.renumberKey), findsNothing);
     });
 
     testWidgets('All floors image only with several floors', (tester) async {
@@ -779,8 +820,8 @@ void main() {
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       final session = DungeonSession(started: true)
         ..setTool(DelveTool.drawRoom);
-      final s = await pumpDelve(tester,
-          size: const Size(360, 640), session: session);
+      final s =
+          await pumpDelve(tester, size: const Size(360, 640), session: session);
       final scroll = find.byKey(PhoneMapScreen.scrollKey);
       expect(scroll, findsOneWidget);
       final pos = tester
@@ -844,8 +885,7 @@ void main() {
           continue;
         }
         final dock = tester.getRect(find.bySemanticsLabel('Map tools'));
-        expect(tester.getRect(_bar).overlaps(dock), isFalse,
-            reason: '390x$h');
+        expect(tester.getRect(_bar).overlaps(dock), isFalse, reason: '390x$h');
       }
     });
 

@@ -265,12 +265,14 @@ class _DungeonMapEditorState extends State<DungeonMapEditor> {
             view: widget.view,
             selection: widget.selection,
             handleSlop: _handleSlop);
-        if (hit case HandleHit(:final roomNumber, :final handle)) {
+        // The Players view only selects: no moves or resizes.
+        final edits = widget.view == MapView.dm;
+        if (hit case HandleHit(:final roomNumber, :final handle) when edits) {
           _gesture = _Gesture.resize;
           _roomNumber = roomNumber;
           _handle = handle;
         } else if (hit case RoomHit(:final number)
-            when number == _selectedRoom) {
+            when edits && number == _selectedRoom) {
           _gesture = _Gesture.move;
           _roomNumber = number;
         } else {
@@ -641,7 +643,11 @@ class _DungeonMapEditorState extends State<DungeonMapEditor> {
 
   bool _onSelectedRoomBody(Offset local) {
     final n = _selectedRoom;
-    if (n == null || widget.tool != DelveTool.select) return false;
+    if (n == null ||
+        widget.tool != DelveTool.select ||
+        widget.view != MapView.dm) {
+      return false;
+    }
     final hit = hitAt(_toMap(local), _cell, _layout,
         view: widget.view,
         selection: widget.selection,
@@ -651,6 +657,7 @@ class _DungeonMapEditorState extends State<DungeonMapEditor> {
 
   bool _onHandle(Offset local) =>
       widget.tool == DelveTool.select &&
+      widget.view == MapView.dm &&
       hitAt(_toMap(local), _cell, _layout,
           view: widget.view,
           selection: widget.selection,
@@ -809,7 +816,7 @@ class _DungeonMapEditorState extends State<DungeonMapEditor> {
               offset: gutter,
               selection: w.selection,
               floorIndex: w.floorIndex,
-              showHandles: w.tool == DelveTool.select,
+              showHandles: w.tool == DelveTool.select && w.view == MapView.dm,
             ),
           ),
         ),

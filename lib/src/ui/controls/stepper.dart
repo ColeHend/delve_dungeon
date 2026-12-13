@@ -204,9 +204,15 @@ class DelveCompactStepper extends StatelessWidget {
     this.showLabel = true,
     this.increasedValue,
     this.decreasedValue,
+    this.announceChanges = true,
   });
 
   final String label;
+
+  /// Whether a change of the value is read out ("Column K"). Off where the
+  /// change is read out elsewhere, whatever made it (a room's position and
+  /// size, which keyboard nudges and map drags change too).
+  final bool announceChanges;
 
   /// The name read out, when it must differ from the visible [label] (two
   /// "Width (squares)" fields on one screen).
@@ -283,7 +289,7 @@ class DelveCompactStepper extends StatelessWidget {
           const SizedBox(width: 4),
           Expanded(
             child: DelveAnnounceOnChange(
-              message: '$name $spoken',
+              message: announceChanges ? '$name $spoken' : null,
               child: Semantics(
                 container: true,
                 label: name,

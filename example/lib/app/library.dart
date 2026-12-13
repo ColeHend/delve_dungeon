@@ -223,16 +223,22 @@ class DungeonLibrary extends ChangeNotifier {
   /// over the pasted map [floors] if it carried one, from a pasted share
   /// code or "Generate with these rules") in [session] as a new entry,
   /// created at once. The entry that was open is saved first and never
-  /// overwritten. [palette] defaults to the session's.
+  /// overwritten. [palette] defaults to the session's; [blankOrigin] says
+  /// the pasted map started blank ([ShareCodeContent.blank]).
   void openShared(
     DungeonSession session, {
     required DungeonParams params,
     required HouseRules rules,
     MapPalette? palette,
     List<DungeonLayout>? floors,
+    bool blankOrigin = false,
   }) =>
       startNew(session,
-          params: params, rules: rules, palette: palette, floors: floors);
+          params: params,
+          rules: rules,
+          palette: palette,
+          floors: floors,
+          blankOrigin: floors != null && blankOrigin);
 
   /// Autosaves [session] as it is into a new entry, without resetting it.
   /// The entry is created at once if the session is already worth keeping

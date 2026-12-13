@@ -275,12 +275,19 @@ class _EditorScreenState extends State<EditorScreen> {
           (_) => _inMap,
           (i) => session.setTool(i.tool),
         ),
+        // Map edits happen in the DM view only, as the cards show them.
         NudgeIntent: _KeyAction<NudgeIntent>(
-          (_) => _inMapOrCard && session.selectedRoom != null,
+          (_) =>
+              _inMapOrCard &&
+              session.view == MapView.dm &&
+              session.selectedRoom != null,
           (i) => _nudge(session, i),
         ),
         DeleteSelectionIntent: _KeyAction<DeleteSelectionIntent>(
-          (_) => _inMapOrCard && session.selection != null,
+          (_) =>
+              _inMapOrCard &&
+              session.view == MapView.dm &&
+              session.selection != null,
           (_) => _deleteSelection(session),
         ),
         EscapeEditIntent: _KeyAction<EscapeEditIntent>(

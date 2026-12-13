@@ -172,8 +172,9 @@ class _PhoneMapScreenState extends State<PhoneMapScreen> {
   int _newMaps = 0;
   int _floor = 0;
 
-  // The user's Up | Down pick for Place stairs, or null for the default.
-  // Forgotten when the tool or the floor changes.
+  // The Up | Down pick for Place stairs: the user's, or the default for
+  // the floor when the tool was picked. Reset when the tool or the floor
+  // changes.
   StairsDirection? _stairsChoice;
   DelveTool? _lastTool;
   int? _lastFloor;
@@ -248,7 +249,11 @@ class _PhoneMapScreenState extends State<PhoneMapScreen> {
     final d = session.dungeon;
     final floorIndex = session.floorIndex.clamp(0, d.floors.length - 1);
     if (session.tool != _lastTool || floorIndex != _lastFloor) {
-      _stairsChoice = null;
+      // The default is fixed when Place stairs is picked (or the floor
+      // changes), so placing stairs down does not flip the next tap to up.
+      _stairsChoice = session.tool == DelveTool.placeStairs
+          ? defaultStairsDirection(d, floorIndex)
+          : null;
       _lastTool = session.tool;
       _lastFloor = floorIndex;
     }
@@ -599,7 +604,11 @@ class _MapBox extends StatelessWidget {
           palette: session.palette,
           touch: true,
           stairsDirection: ctx.stairs,
-          showBossMarker: d.params.showsBossMarker,
+          // Only on the final room's floor: a floor without an end room or
+          // stairs down would otherwise get a skull on its last room.
+          showBossMarker: d.params.showsBossMarker &&
+              finalRoom != null &&
+              d.floorOf(finalRoom.number) == floorIndex,
           bossRoomNumber:
               finalRoom != null && d.floorOf(finalRoom.number) == floorIndex
                   ? finalRoom.number
@@ -1035,8 +1044,8 @@ class _PortraitBody extends StatelessWidget {
       final rest = slot + _toolDockHeight + 12;
       // The slot as shown: the edit bar while a drawing tool is on (a
       // door, trap or stairs selection survives a tool change).
-      final hintNow = _HintSlot.height(context, session, box.maxWidth,
-          tool: session.tool);
+      final hintNow =
+          _HintSlot.height(context, session, box.maxWidth, tool: session.tool);
       // Where the dock ends (body coordinates) for a main column
       // [mainHeight] tall; infinite in the scrolling layout.
       double dockBottom(double mainHeight) {

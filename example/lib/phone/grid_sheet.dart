@@ -41,8 +41,21 @@ Future<void> showGridApplySheet(BuildContext context, DungeonSession session) =>
         draft: session.params,
         minGrid: session.minGrid,
         floors: session.dungeon.floors.length,
-        onApply: (p) => session.apply(session.params
-            .copyWith(gridWidth: p.gridWidth, gridHeight: p.gridHeight)),
+        onApply: (p) {
+          final was = session.params;
+          session.apply(
+              was.copyWith(gridWidth: p.gridWidth, gridHeight: p.gridHeight));
+          // Read out, as a hand edit is ("Grid is now 30 by 28").
+          final now = session.params;
+          if (context.mounted &&
+              (now.gridWidth, now.gridHeight) !=
+                  (was.gridWidth, was.gridHeight) &&
+              now.gridWidth == p.gridWidth &&
+              now.gridHeight == p.gridHeight) {
+            delveAnnounce(
+                context, 'Grid is now ${now.gridWidth} by ${now.gridHeight}');
+          }
+        },
       ),
     );
 
@@ -247,7 +260,7 @@ class _GridSheetState extends State<GridSheet> {
               ),
               TextSpan(
                   text: '${widget.floors > 1 ? ' across its ${widget.floors} '
-                      'floors' : ''}. Rooms and corridors stay where they '
+                          'floors' : ''}. Rooms and corridors stay where they '
                       'are.'),
             ]),
             style: const TextStyle(

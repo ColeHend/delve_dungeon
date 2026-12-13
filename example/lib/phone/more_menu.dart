@@ -58,7 +58,13 @@ Future<void> showMoreMenu(BuildContext context, {VoidCallback? onAllDungeons}) {
           : null,
       onGridSize:
           session.custom ? () => showGridApplySheet(context, session) : null,
-      onRenumber: session.custom || session.dungeon.totalRooms > 0
+      // Rooms without a drag (as desktop's Add room); DM view only.
+      onAddRoom: session.view == MapView.dm
+          ? () => addFreeRoom(context, session)
+          : null,
+      // A map edit, so DM view only, and only with rooms to number (as
+      // on desktop).
+      onRenumber: session.view == MapView.dm && session.dungeon.totalRooms > 0
           ? () => runEdit(context, session, const Renumber())
           : null,
       onHouseRules: () => openHouseRules(context),
@@ -89,6 +95,7 @@ class MoreMenu extends StatelessWidget {
     this.onSaveMapImage,
     this.onSaveAllFloors,
     this.onGridSize,
+    this.onAddRoom,
     this.onRenumber,
     this.onHouseRules,
     this.onAllDungeons,
@@ -115,6 +122,9 @@ class MoreMenu extends StatelessWidget {
   /// "Grid size…" (a custom map).
   final VoidCallback? onGridSize;
 
+  /// "Add room": a 3 × 3 room at the first free spot, without a drag.
+  final VoidCallback? onAddRoom;
+
   /// "Renumber rooms".
   final VoidCallback? onRenumber;
 
@@ -132,6 +142,9 @@ class MoreMenu extends StatelessWidget {
 
   /// Key of the "Grid size…" row.
   static const gridSizeKey = ValueKey('more-grid-size');
+
+  /// Key of the "Add room" row.
+  static const addRoomKey = ValueKey('more-add-room');
 
   /// Key of the "Renumber rooms" row.
   static const renumberKey = ValueKey('more-renumber');
@@ -223,6 +236,14 @@ class MoreMenu extends StatelessWidget {
                       '${session.params.gridHeight}',
                       style: DelveText.mono(13, color: DelveColors.muted)),
                   onTap: () => _closeThen(context, onGridSize!),
+                ),
+              if (onAddRoom != null)
+                _MenuRow(
+                  key: addRoomKey,
+                  leading: const DelveIcon(DelveIcons.plus, size: 20),
+                  label: 'Add room',
+                  semanticLabel: floors > 1 ? 'Add room, floor $floor' : null,
+                  onTap: () => _closeThen(context, onAddRoom!),
                 ),
               if (onRenumber != null)
                 _MenuRow(

@@ -24,9 +24,13 @@ import '../test/support/app_flow.dart';
 ///    platform's Dart runtime (AOT/JIT, 64-bit ints), not just on the host VM.
 /// 2. The bundled fonts are present in this build's asset bundle.
 /// 3. The same scripted UI flow as example/test/smoke_test.dart, against the
-///    real window and engine.
+///    real window and engine, ending with the map editing flow
+///    (exerciseEditing: floors, a drawn room, undo and redo, a door, the
+///    DELVE2 code; on the phone the dock, Delete room and Back order).
 /// 4. The landing flow: New dungeon, a DM note, back to the landing, the
-///    saved entry reopened with its note (exerciseLandingFlow).
+///    saved entry reopened with its note, then the editing flow (on desktop
+///    ending with the entry reopened with its map edits;
+///    exerciseLandingFlow).
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(loadBundledFonts);

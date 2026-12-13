@@ -54,22 +54,15 @@ class Inspector extends StatelessWidget {
   static const lootNote = 'Adding or deleting a room re-rolls where loot sits.';
 
   /// Why "Add room" did nothing.
-  static const noSpaceRefusal = 'No free spot for a 3 × 3 room on this floor';
+  static const noSpaceRefusal = noFreeSpotRefusal;
 
   /// Room kinds in the edit card's order (Main-Floors.dc.html).
   static const kindOrder = roomKindOrder;
 
   /// Adds a 3 × 3 room at the first free spot on the floor on screen
   /// ([firstFreeRect]), or says why not. Returns whether it was added.
-  static bool addRoom(BuildContext context, DungeonSession session) {
-    final layout = session.dungeon.floors[session.floorIndex];
-    final rect = firstFreeRect(layout, 3, 3);
-    if (rect == null) {
-      showEditRefusal(context, noSpaceRefusal);
-      return false;
-    }
-    return runEdit(context, session, AddRoom(rect));
-  }
+  static bool addRoom(BuildContext context, DungeonSession session) =>
+      addFreeRoom(context, session);
 
   @override
   Widget build(BuildContext context) {
@@ -510,6 +503,9 @@ class _RoomEditSection extends StatelessWidget {
               Expanded(
                 child: DelveCompactStepper(
                   key: const ValueKey('room-width'),
+                  // runEdit reads out every move and resize, from here,
+                  // the arrow keys or a drag on the map.
+                  announceChanges: false,
                   label: 'Width (squares)',
                   semanticLabel: 'Room width (squares)',
                   valueText: '${room.width}',
@@ -525,6 +521,7 @@ class _RoomEditSection extends StatelessWidget {
               Expanded(
                 child: DelveCompactStepper(
                   key: const ValueKey('room-height'),
+                  announceChanges: false,
                   label: 'Height (squares)',
                   semanticLabel: 'Room height (squares)',
                   valueText: '${room.height}',
@@ -545,6 +542,7 @@ class _RoomEditSection extends StatelessWidget {
               Expanded(
                 child: DelveCompactStepper(
                   key: const ValueKey('room-column'),
+                  announceChanges: false,
                   label: 'Column',
                   valueText: columnLabel(room.x),
                   increasedValue: columnLabel(room.x + 1),
@@ -561,6 +559,7 @@ class _RoomEditSection extends StatelessWidget {
               Expanded(
                 child: DelveCompactStepper(
                   key: const ValueKey('room-row'),
+                  announceChanges: false,
                   label: 'Row',
                   valueText: '${room.y + 1}',
                   increasedValue: '${room.y + 2}',
@@ -636,7 +635,9 @@ class _SelectionCard extends StatelessWidget {
     final body = <Widget>[];
     final edge = details.door;
     final type = details.doorType;
-    if (edge != null && type != null) {
+    // Map edits, so DM view only (as the room card's Edit room).
+    final dm = session.view == MapView.dm;
+    if (dm && edge != null && type != null) {
       body.add(Semantics(
         container: true,
         explicitChildNodes: true,
@@ -683,14 +684,22 @@ class _SelectionCard extends StatelessWidget {
       body.add(DelveRaisedButton(
         key: const ValueKey('stairs-go-to-floor'),
         label: 'Go to floor ${target + 1}',
-        onPressed: () => session.setFloor(target),
+        // As on the phone: the other floor shows with nothing selected
+        // (these stairs are not on it).
+        onPressed: () {
+          session.select(null);
+          session.setFloor(target);
+          EditorFocus.focusCardSoon(context);
+        },
       ));
     }
-    body.add(_RedButton(
-      key: ValueKey(details.removeKey),
-      label: details.removeLabel,
-      onPressed: () => remove(details.remove),
-    ));
+    if (dm) {
+      body.add(_RedButton(
+        key: ValueKey(details.removeKey),
+        label: details.removeLabel,
+        onPressed: () => remove(details.remove),
+      ));
+    }
 
     return Semantics(
       key: Inspector.selectionCardKey,

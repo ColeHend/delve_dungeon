@@ -695,4 +695,72 @@ void main() {
     expect(s.params, other.params);
     expect(_sameFloors(s.dungeon.floors, other.dungeon.floors), isTrue);
   });
+
+  group('review fixes', () {
+    test('an edit that changes nothing records nothing and stays generated',
+        () {
+      final s = DungeonSession(started: true);
+      final before = s.dungeon;
+      final corridor = before.layout.corridorCells.first;
+      expect(s.edit(PaintCorridor([corridor])), isA<EditApplied>());
+      expect(identical(s.dungeon, before), isTrue);
+      expect(s.custom, isFalse);
+      expect(s.canUndo, isFalse);
+      final up = before.layout.stairs!;
+      expect(s.edit(SetStairs(up, StairsDirection.up)), isA<EditApplied>());
+      expect(s.custom, isFalse);
+      expect(s.canUndo, isFalse);
+      // A real change still counts.
+      _ok(s.edit(const DeleteRoom(3)));
+      expect(s.custom, isTrue);
+      expect(s.canUndo, isTrue);
+    });
+
+    test('the players view lets go of a trap or secret door, not a room', () {
+      final s = DungeonSession(started: true);
+      final blank = s.params.copyWith(gridWidth: 20, gridHeight: 20);
+      s.startBlank(blank);
+      _ok(s.edit(const AddRoom(GridRect(2, 2, 4, 4))));
+      _ok(s.edit(const AddRoom(GridRect(10, 2, 4, 4))));
+      _ok(s.edit(const ToggleTrap(GridPoint(3, 3))));
+      s.select(const TrapSelection(0, GridPoint(3, 3)));
+      s.setView(MapView.players);
+      expect(s.selection, isNull);
+
+      s.setView(MapView.dm);
+      _ok(s.edit(const PaintCorridor([
+        GridPoint(6, 3),
+        GridPoint(7, 3),
+        GridPoint(8, 3),
+        GridPoint(9, 3)
+      ])));
+      const wall = GridEdge(6, 3, true);
+      _ok(s.edit(const SetOpening(wall, DoorType.secret)));
+      s.select(const OpeningSelection(0, wall));
+      s.setView(MapView.players);
+      expect(s.selection, isNull);
+
+      s.setView(MapView.dm);
+      _ok(s.edit(const SetOpening(wall, DoorType.door)));
+      s.select(const OpeningSelection(0, wall));
+      s.setView(MapView.players);
+      expect(s.selection, const OpeningSelection(0, wall));
+
+      s.setView(MapView.dm);
+      s.selectRoom(1);
+      s.setView(MapView.players);
+      expect(s.selection, const RoomSelection(1));
+    });
+
+    test('a new map opens on its top floor', () {
+      final s = DungeonSession(started: true);
+      s.apply(s.params.copyWith(floors: 3));
+      s.setFloor(2);
+      s.generate();
+      expect(s.floorIndex, 0);
+      s.setFloor(2);
+      s.apply(s.params.copyWith(seed: s.params.seed + 1));
+      expect(s.floorIndex, 0);
+    });
+  });
 }

@@ -105,6 +105,9 @@ class PhoneRoomEditSection extends StatelessWidget {
       DelveCompactStepper(
         key: key,
         label: label,
+        // runEdit reads out every move and resize, from here or a drag on
+        // the map.
+        announceChanges: false,
         showLabel: false,
         valueText: value,
         increasedValue: increased,

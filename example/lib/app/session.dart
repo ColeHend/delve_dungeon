@@ -463,7 +463,8 @@ class DungeonSession extends ChangeNotifier {
   // Replaces the map with [next], a new map (generated, or pasted with
   // [floors]): the selection, notes and purposes clear, and the old work
   // counts as cleared when there was any. One step.
-  void _newMap(Dungeon next, {List<DungeonLayout>? floors}) {
+  void _newMap(Dungeon next,
+      {List<DungeonLayout>? floors, bool blankOrigin = false}) {
     final hadEdits = dungeon.custom;
     final hadNotes = _notes.isNotEmpty || _purposeOverrides.isNotEmpty;
     dungeon = next;
@@ -473,8 +474,12 @@ class DungeonSession extends ChangeNotifier {
     if (hadEdits || hadNotes) {
       _bump(ClearedWork(notes: hadNotes, edits: hadEdits));
     }
-    _clampFloor();
-    _record(next.params, customFloors: floors, newMap: true);
+    // A new map opens on its top floor, as an opened entry does.
+    _floorIndex = 0;
+    _record(next.params,
+        customFloors: floors,
+        blankOrigin: floors != null && blankOrigin,
+        newMap: true);
   }
 
   /// Applies changed parameters, following "What each change does to a
@@ -511,7 +516,7 @@ class DungeonSession extends ChangeNotifier {
     if (_mapChanged(params, next)) {
       dungeon = nextDungeon;
       _clearMapState();
-      _clampFloor();
+      _floorIndex = 0;
       _record(dungeon.params, newMap: true);
     } else if (next.floors != params.floors) {
       final before = dungeon;
@@ -623,9 +628,15 @@ class DungeonSession extends ChangeNotifier {
   /// [clearedCount] goes up), a [SetRoomKind] drops that room's purpose
   /// override in the same step (undo brings it back), the selection follows its room (an added
   /// room is selected) and the session counts as [started]. Notifies once.
+  ///
+  /// An edit that changes nothing (a corridor over corridor, stairs put
+  /// where they are, Renumber on numbers already in order) is returned as
+  /// applied but records nothing: no undo step, and a generated map stays
+  /// generated. [dungeon] is then the same object as before.
   EditResult edit(EditOp op) {
     final result = applyEdit(dungeon, _floorIndex, op);
     if (result is! EditApplied) return result;
+    if (_changesNothing(op, result)) return result;
     final oldCount = dungeon.floors.length;
     _stashNotes();
     final before = dungeon;
@@ -800,6 +811,17 @@ class DungeonSession extends ChangeNotifier {
     _clampFloor();
   }
 
+  bool _changesNothing(EditOp op, EditApplied result) =>
+      result.params == dungeon.params &&
+      result.renumbered.isEmpty &&
+      result.removedRooms.isEmpty &&
+      result.addedRoom == null &&
+      // A kind change also drops the room's purpose override.
+      !(op is SetRoomKind && _purposeOverrides.containsKey(op.number)) &&
+      // A generated map is compared as applyEdit saw it (materialised:
+      // rooms in number order).
+      _sameFloors(materialise(dungeon), result.floors);
+
   static bool _sameFloors(List<DungeonLayout> a, List<DungeonLayout> b) {
     if (identical(a, b)) return true;
     if (a.length != b.length) return false;
@@ -820,7 +842,9 @@ class DungeonSession extends ChangeNotifier {
   /// in [apply]. Nothing is recorded when the dungeon is already the same.
   /// Notifies once.
   void loadShared(DungeonParams next,
-      {HouseRules? rules, List<DungeonLayout>? floors}) {
+      {HouseRules? rules,
+      List<DungeonLayout>? floors,
+      bool blankOrigin = false}) {
     _stashNotes();
     if (rules != null) _switchRules(rules);
     if (floors == null && !dungeon.custom) {
@@ -829,8 +853,12 @@ class DungeonSession extends ChangeNotifier {
       final same = floors != null &&
           dungeon.custom &&
           next == params &&
+          blankOrigin == this.blankOrigin &&
           _sameFloors(dungeon.floors, floors);
-      if (!same) _newMap(generator.build(next, floors: floors), floors: floors);
+      if (!same) {
+        _newMap(generator.build(next, floors: floors),
+            floors: floors, blankOrigin: blankOrigin);
+      }
     }
     _started = true;
     notifyListeners();
@@ -956,13 +984,25 @@ class DungeonSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Sets the map view. The players view goes back to the Select tool.
+  /// Sets the map view. The players view goes back to the Select tool and
+  /// lets go of a selected trap or secret door, which it does not show.
   void setView(MapView v) {
     if (v == _view) return;
     _view = v;
-    if (v == MapView.players) _setToolQuietly(DelveTool.select);
+    if (v == MapView.players) {
+      _setToolQuietly(DelveTool.select);
+      if (_hiddenFromPlayers(_selection)) _selection = null;
+    }
     notifyListeners();
   }
+
+  bool _hiddenFromPlayers(MapSelection? s) => switch (s) {
+        TrapSelection() => true,
+        OpeningSelection(:final floor, :final edge) => floor >= 0 &&
+            floor < dungeon.floors.length &&
+            dungeon.floors[floor].openings[edge.key]?.type == DoorType.secret,
+        _ => false,
+      };
 
   /// Flips between DM and players view.
   void toggleView() =>

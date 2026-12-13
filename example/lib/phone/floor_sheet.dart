@@ -4,8 +4,10 @@ import 'package:delve_dungeon/delve_dungeon.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../app/edit_announcements.dart';
 import '../app/session.dart';
 import '../app/share_actions.dart' show floorRooms;
+import '../app/undo_snack_bar.dart';
 import '../desktop/editor_focus.dart';
 
 /// Opens the Floors sheet over the phone map (Phone-Floor-Sheet.dc.html):
@@ -74,6 +76,20 @@ class FloorSheet extends StatelessWidget {
 
   static String _cap(String s) =>
       s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
+
+  /// Sets the floor count to [count] ([DungeonSession.apply]) and reads
+  /// out what changed ("Floor 3 added"), unless the cleared-work snack bar
+  /// shows and says it ("Floor 3 removed · Undo").
+  void _applyFloors(BuildContext context, int count) {
+    final was = session.dungeon.floors.length;
+    final cleared = session.clearedCount;
+    session.apply(session.dungeon.params.copyWith(floors: count));
+    if (session.clearedCount != cleared && UndoNotesSnackBar.isAbove(context)) {
+      return;
+    }
+    final message = floorCountAnnouncement(was, session.dungeon.floors.length);
+    if (message != null) delveAnnounce(context, message);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -167,9 +183,8 @@ class FloorSheet extends StatelessWidget {
                   note: addNote,
                   icon: DelveIcons.plus,
                   dashed: true,
-                  onPressed: n < max
-                      ? () => session.apply(d.params.copyWith(floors: n + 1))
-                      : null,
+                  onPressed:
+                      n < max ? () => _applyFloors(context, n + 1) : null,
                 ),
                 if (n > 1) ...[
                   const SizedBox(height: 6),
@@ -180,7 +195,7 @@ class FloorSheet extends StatelessWidget {
                     icon: DelveIcons.trash,
                     danger: true,
                     onPressed: () {
-                      session.apply(d.params.copyWith(floors: n - 1));
+                      _applyFloors(context, n - 1);
                       Navigator.of(context).pop();
                       final node = mapNode;
                       if (n - 1 == 1 && node != null) {

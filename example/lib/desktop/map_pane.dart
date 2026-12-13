@@ -82,8 +82,9 @@ class MapPane extends StatefulWidget {
 }
 
 class _MapPaneState extends State<MapPane> {
-  // The user's Up | Down pick for Place stairs, or null for the default.
-  // Forgotten when the tool or the floor changes.
+  // The Up | Down pick for Place stairs: the user's, or the default for
+  // the floor when the tool was picked. Reset when the tool or the floor
+  // changes.
   StairsDirection? _stairsChoice;
   DelveTool? _lastTool;
   int? _lastFloor;
@@ -106,7 +107,11 @@ class _MapPaneState extends State<MapPane> {
     final d = session.dungeon;
     final floorIndex = session.floorIndex.clamp(0, d.floors.length - 1);
     if (session.tool != _lastTool || floorIndex != _lastFloor) {
-      _stairsChoice = null;
+      // The default is fixed when Place stairs is picked (or the floor
+      // changes), so placing stairs down does not flip the next tap to up.
+      _stairsChoice = session.tool == DelveTool.placeStairs
+          ? MapPane.defaultStairsDirection(d, floorIndex)
+          : null;
       _lastTool = session.tool;
       _lastFloor = floorIndex;
     }
@@ -308,7 +313,11 @@ class _Well extends StatelessWidget {
       showCoordinates: true,
       palette: session.palette,
       stairsDirection: stairsDirection,
-      showBossMarker: d.params.showsBossMarker,
+      // Only on the final room's floor: a floor without an end room or
+      // stairs down would otherwise get a skull on its last room.
+      showBossMarker: d.params.showsBossMarker &&
+          finalRoom != null &&
+          d.floorOf(finalRoom.number) == floorIndex,
       bossRoomNumber:
           finalRoom != null && d.floorOf(finalRoom.number) == floorIndex
               ? finalRoom.number

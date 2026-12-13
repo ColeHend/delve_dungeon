@@ -74,7 +74,8 @@ class SavedDungeon {
   /// [params], [rules] and [floors] as a share code ([ShareCode.encode]);
   /// this is how they are saved, so a record gets the share code's strict
   /// validation when it is read back.
-  late final String code = ShareCode.encode(params, rules, floors: floors);
+  late final String code =
+      ShareCode.encode(params, rules, floors: floors, blank: blankOrigin);
 
   /// What to call the entry: [title], or the generated dungeon name.
   String get displayName => title ?? dungeonName(params.seed);
@@ -172,7 +173,8 @@ class SavedDungeon {
         purposes: purposes,
         palette: DelvePrefs.paletteByName(palette is String ? palette : null),
         floors: parsed.floors,
-        blankOrigin: blank == true,
+        // Older records keep it only beside the code.
+        blankOrigin: blank == true || parsed.blank,
       );
     } catch (e) {
       return _refuse('$e');
@@ -200,8 +202,9 @@ class SavedDungeon {
       v is String ? DateTime.tryParse(v)?.toLocal() : null;
 
   // A missing map reads as empty (older records may leave it out); a
-  // present one must be all room-number keys and text values.
-  static final _roomKey = RegExp(r'^[1-9][0-9]{0,5}$');
+  // present one must be all room-number keys and text values. Room numbers
+  // go as high as a share code's map allows (1..0x7FFFFFFF).
+  static final _roomKey = RegExp(r'^[1-9][0-9]{0,9}$');
 
   static Map<int, String>? _readRoomMap(Object? v) {
     if (v == null) return const {};
@@ -211,7 +214,7 @@ class SavedDungeon {
       // Canonical room numbers only: "02", "+2", " 2" or "0x2" would all
       // parse to 2 and silently merge.
       final n = key is String && _roomKey.hasMatch(key) ? int.parse(key) : null;
-      if (n == null || value is! String) return null;
+      if (n == null || n > 0x7FFFFFFF || value is! String) return null;
       out[n] = value;
     }
     return out;

@@ -75,10 +75,12 @@ bool sameHouseRules(HouseRules a, HouseRules b) =>
     identical(a, b) || jsonEncode(a.toJson()) == jsonEncode(b.toJson());
 
 /// The session's share code: [ShareCode.encode] of its parameters, house
-/// rules and, for a hand-edited or blank map, its floors.
+/// rules and, for a hand-edited or blank map, its floors (and whether it
+/// started blank).
 String sessionShareCode(DungeonSession session) =>
     ShareCode.encode(session.params, session.rules,
-        floors: session.custom ? session.dungeon.floors : null);
+        floors: session.custom ? session.dungeon.floors : null,
+        blank: session.custom && session.blankOrigin);
 
 /// Copies the session's share code ([sessionShareCode]) and shows
 /// [kShareCodeCopied] ([kShareCodeCopiedWithMap] when it carries the map).
@@ -122,16 +124,23 @@ Future<PasteOutcome> pasteShareCode(
       return PasteOutcome.invalid;
     case BareSeed(:final seed):
       session.loadShared(session.params.copyWith(seed: seed, lootNonce: 0));
-    case ShareCodeContent(:final params, :final rules, :final floors):
+    case ShareCodeContent(
+        :final params,
+        :final rules,
+        :final floors,
+        :final blank
+      ):
       if (sameHouseRules(rules, session.rules)) {
-        session.loadShared(params, floors: floors);
+        session.loadShared(params, floors: floors, blankOrigin: blank);
       } else {
         if (!context.mounted) return PasteOutcome.cancelled;
         final useTheirs =
             await showRulesDialog(context, carriesMap: floors != null);
         if (useTheirs == null) return PasteOutcome.cancelled;
         session.loadShared(params,
-            rules: useTheirs ? rules : null, floors: floors);
+            rules: useTheirs ? rules : null,
+            floors: floors,
+            blankOrigin: blank);
       }
   }
   _snack(messenger, kDungeonLoaded);
@@ -186,7 +195,8 @@ Future<PasteOutcome> openSharedFromClipboard(
     case ShareCodeContent(
         params: final params,
         rules: final theirs,
-        floors: final floors
+        floors: final floors,
+        blank: final blank
       ):
       var useTheirs = true;
       if (!sameHouseRules(theirs, rules)) {
@@ -205,6 +215,7 @@ Future<PasteOutcome> openSharedFromClipboard(
         rules: useTheirs ? theirs : rules,
         palette: palette,
         floors: floors,
+        blankOrigin: blank,
       );
   }
   _snack(messenger, kDungeonLoaded);

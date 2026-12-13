@@ -153,11 +153,13 @@ class _LandingScreenState extends State<LandingScreen> {
   }
 
   /// Blank map (Floors-Details.dc.html): a new entry on an empty grid with
-  /// the last settings' grid and floors, opened in the editor.
+  /// the last settings' grid and floors, opened in the editor. A fresh
+  /// seed gives it its own generated name.
   void _blankMap() {
     if (_dungeonOpen) return;
     _library.startBlank(_session,
-        params: _lastSettings.copyWith(lootNonce: 0),
+        params: _lastSettings.copyWith(
+            seed: DungeonGenerator.randomSeed(), lootNonce: 0),
         rules: _rules,
         palette: _palette);
     _pushDungeon();
